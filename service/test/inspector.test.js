@@ -213,6 +213,23 @@ t.test("the fix: leaves every other request exactly as it was", function () {
   assert.strictEqual(s.calls[2].o.signal, undefined);
 });
 
+t.test("the fix: an engine with no AbortController (webOS 4) needs none, and fetch is left alone", function () {
+  var s = sandbox();
+  delete s.AbortController; delete s.AbortSignal;
+  var f = s.window.fetch;
+  assert.strictEqual(vm.runInNewContext(inspector.FIX, s), "unneeded");
+  assert.strictEqual(s.window.fetch, f);
+});
+
+t.test("fixPlayer: a frame that needs no fix counts as repaired", function () {
+  return fakeInspector(function (port) { return [page(port, "file:///apps/" + APP + "/index.html")]; }, ["skip", "unneeded"]).then(function (fake) {
+    return inspector.fixPlayer(APP, { port: fake.port, timeout: 2000 }).then(function (r) {
+      assert.deepStrictEqual(r, { available: true, fixed: 1 });
+      return fake.close();
+    });
+  });
+});
+
 t.test("the fix: running it twice wraps fetch once", function () {
   var s = sandbox();
   assert.strictEqual(vm.runInNewContext(inspector.FIX, s), "fixed");

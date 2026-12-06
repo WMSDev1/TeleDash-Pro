@@ -23,7 +23,11 @@ var FRAME_HOST = "sdk.scdn.co";            // the only frame the script is allow
 var MAX_MESSAGE = 4 * 1024 * 1024;
 
 // Runs inside Spotify's frame. ES5, no logging, safe to run twice.
+// An engine with no AbortController (webOS 4, Chromium 53) predates fetch's `signal` member and simply
+// ignores Spotify's stand-in signal, so the songs' licences are fetched there without any repair:
+// it answers 'unneeded', which counts as repaired, and leaves fetch alone.
 var FIX = "(function () {" +
+  "if (typeof AbortController === 'undefined') return 'unneeded';" +
   "if (window.__teledashSignalFix) return 'already';" +
   "window.__teledashSignalFix = 1;" +
   "var f0 = window.fetch;" +
@@ -127,7 +131,7 @@ function connect(opts, path) {
       if (!open) {
         var end = buf.indexOf("\r\n\r\n");
         if (end < 0) { if (buf.length > 16384) drop(fail("refused")); return; }
-        var head = buf.slice(0, end).toString("latin1");
+        var head = buf.slice(0, end).toString("binary");   // "latin1" by its older name: Node 0.12 knows only this one
         var want = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
         if (!/^HTTP\/1\.1 101/.test(head) || head.toLowerCase().indexOf(("sec-websocket-accept: " + want).toLowerCase()) < 0) return drop(fail("refused"));
         buf = buf.slice(end + 4);
@@ -219,7 +223,7 @@ function fixPlayer(appId, options) {
   var guarded = "(typeof location === 'object' && location.host === '" + FRAME_HOST + "') ? " + FIX + " : 'skip'";
   return evaluateInFrames(String(appId), guarded, options).then(function (values) {
     var n = 0;
-    for (var i = 0; i < values.length; i++) { if (values[i] === "fixed" || values[i] === "already") n++; }
+    for (var i = 0; i < values.length; i++) { if (values[i] === "fixed" || values[i] === "already" || values[i] === "unneeded") n++; }
     return { available: true, fixed: n };
   }, function (e) {
     return { available: false, reason: (e && e.reason) || "failed" };
