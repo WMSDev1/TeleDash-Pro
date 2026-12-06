@@ -147,6 +147,32 @@ t.test("local endpoints refuse loopback callers without the key (web pages, othe
   });
 });
 
+t.test("weather proxy: only the three public hosts, https only, no app token, loopback only", function () {
+  // The allow-list and scheme are checked before any fetch, so none of these reach the network.
+  return Promise.all([
+    req("GET", "/api/local/proxy?url=" + encodeURIComponent("https://evil.example/x")),
+    req("GET", "/api/local/proxy?url=" + encodeURIComponent("http://api.open-meteo.com/v1/forecast")),
+    req("GET", "/api/local/proxy?url=" + encodeURIComponent("https://api.open-meteo.com.evil.example/x")),
+    req("GET", "/api/local/proxy"),
+    req("GET", "/api/local/proxy?url=" + encodeURIComponent("https://evil.example/x"), { noKey: true })
+  ]).then(function (rs) {
+    assert.strictEqual(rs[0].status, 403);
+    assert.ok(/not allowed/.test(rs[0].json.error), rs[0].text);
+    assert.strictEqual(rs[1].status, 403, "http refused, https only");
+    assert.strictEqual(rs[2].status, 403, "exact host match, a suffix is not enough");
+    assert.strictEqual(rs[3].status, 400, "missing url");
+    assert.strictEqual(rs[4].status, 403);                       // reached the host check with no token at all
+    assert.ok(/not allowed/.test(rs[4].json.error), "the proxy needs no app token");
+    assert.strictEqual(rs[4].headers["access-control-allow-origin"], "*");
+    if (!LAN) return;
+    // An allowed host, but from the LAN: the loopback check refuses it before any fetch.
+    return req("GET", "/api/local/proxy?url=" + encodeURIComponent("https://api.open-meteo.com/x"), { host: LAN }).then(function (r) {
+      assert.strictEqual(r.status, 403, "loopback only");
+      assert.ok(/Only the TV itself/.test(r.json.error));
+    });
+  });
+});
+
 t.test("requests addressed to a host name are refused (DNS rebinding)", function () {
   var evil = { headers: { Host: "rebind.example:" + port } };
   return req("GET", "/api/local/state", evil).then(function (r) {

@@ -1,4 +1,5 @@
 "use strict";
+require("./lib/compat");                     // install Node-0.12 fallbacks before anything reads Buffer.from / url.URL
 // TeleDash Pro helper service (runs as root on the TV; CONTRACT.md "Service HTTP API").
 // Two audiences on one port:
 //   /api/local/*  the dashboard app on the TV itself (loopback connections only)
@@ -214,12 +215,30 @@ function soundStream(req, res) {
   res.on("close", gone);
 }
 
+// The three public weather services the dashboard shows. The app sends the full URL it wants and we
+// check the host against this list (exact match, never a suffix) before fetching, so the loopback
+// proxy can only ever reach these. It exists for the old webOS-4 webview, which cannot verify Let's
+// Encrypt itself; the helper fetches with the modern roots trusted (lib/http CA) and hands back JSON.
+var WX_HOSTS = ["api.open-meteo.com", "air-quality-api.open-meteo.com", "api.weather.gov"];
+function wxProxy(res, query) {
+  var target = query.get("url") || "", u;
+  try { u = new URL(target); } catch (e) { return json(res, 400, { error: "Not a valid address." }, CORS); }
+  if (u.protocol !== "https:" || WX_HOSTS.indexOf(u.hostname) < 0) {
+    return json(res, 403, { error: "That address is not allowed." }, CORS);
+  }
+  return client.json({ url: target, timeout: 20000, maxBytes: 1024 * 1024 })
+    .then(function (data) { json(res, 200, data, CORS); }, function (e) { fail(res, e, CORS); });
+}
+
 function local(req, res, route, query) {
   if (req.method === "OPTIONS") {
     res.writeHead(204, Object.assign({ "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, X-TeleDash-Local", "Access-Control-Max-Age": "600" }, CORS));
     return res.end();
   }
   if (!isLoopback(req)) return json(res, 403, { error: "Only the TV itself can use this." }, CORS);
+  // The weather proxy carries no secrets and only reaches three fixed public hosts, so it needs the
+  // loopback check above but not the app token: it is how the old webOS-4 webview reads the weather.
+  if (req.method === "GET" && route === "/api/local/proxy") return wxProxy(res, query);
   if (!util.safeEqual(String(req.headers["x-teledash-local"] || ""), localToken())) return json(res, 403, { error: "Only the TeleDash Pro app can use this." }, CORS);
   var key = req.method + " " + route;
 

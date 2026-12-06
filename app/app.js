@@ -37,6 +37,26 @@
 
   // --- launcher tiles ---
   var TILE_H = 104;
+
+  // webOS 6 (the 2021 OLED) has CSS grid; webOS 4's Chromium 53 does not, so the launcher grid
+  // falls back to flexbox there. One probe at startup drives it. Chromium 53 has no
+  // flex `gap` either, so the fallback uses tile widths and margins, not grid tracks.
+  var HAS_GRID = !!(window.CSS && window.CSS.supports && window.CSS.supports("display", "grid"));
+
+  // Size one launcher tile for the no-grid fallback. innerWidth is the grid's content width; a
+  // row holds `cols` tiles and `cols - 1` gaps of `gap` px and must add up to innerWidth, so
+  // flex-wrap breaks rows where the arrow-key math (focus % cols) assumes. Tiles are
+  // box-sizing: border-box, so their 2px border sits inside the width. i is the tile's index.
+  function sizeTile(d, i, cols, gap, innerWidth) {
+    // floor so a full row (cols tiles + (cols-1) gaps) never exceeds innerWidth: an overflow
+    // would wrap a tile to the next line early and desync the arrow-key math (focus % cols).
+    var w = Math.floor((innerWidth - (cols - 1) * gap) / cols);
+    d.style.width = w + "px";
+    d.style.flexShrink = "0";                                  // hold the width; don't let a tight row squeeze tiles
+    d.style.marginBottom = gap + "px";
+    d.style.marginRight = (i % cols === cols - 1) ? "0px" : gap + "px";   // last tile in a row sits flush to the edge
+  }
+
   function buildGrid(list) {
     var keep = moved && apps[focus] && apps[focus].id, at = 0;
     apps = list; tiles = []; focus = 0; grid.innerHTML = "";
@@ -45,13 +65,20 @@
     cols = Math.max(1, Math.min(14, Math.max(+CONFIG.columns || 6, Math.ceil(list.length / 2))));
     var nFixed = Helpers.FIXED.length + (musicTile() ? 1 : 0);   // keep HDMI 1 / Music / Set up / Night / All apps
     if (list.length > 2 * cols) apps = list.slice(0, 2 * cols - nFixed).concat(list.slice(-nFixed));
-    var h = TILE_H, gap = 12;
-    grid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
-    grid.style.gap = gap + "px";
+    var h = TILE_H, gap = 12, inner = 0;
+    if (HAS_GRID) {
+      grid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
+      grid.style.gap = gap + "px";
+    } else {
+      grid.classList.add("flexmode");                       // flex layout from the stylesheet (not inline), so body.idle/.brief can still hide #grid
+      var cs = window.getComputedStyle(grid);
+      inner = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    }
     apps.forEach(function (a, i) {
       var d = document.createElement("div");
       d.className = "tile" + (a.title.length > 10 ? " long" : "");
       d.style.height = h + "px";
+      if (!HAS_GRID) sizeTile(d, i, cols, gap, inner);
       d.style.background = a.color;
       if (a.text) d.style.color = a.text;
       if (a.logo) {
@@ -383,6 +410,13 @@
     if (isBrief()) renderBrief();
   }
 
+  // The old webOS-4 webview (no CSS grid) also has a cert store too old for Let's Encrypt, so a
+  // direct HTTPS fetch to the weather services fails there. Route those through the helper, which
+  // fetches them server-side with the modern roots trusted; modern engines fetch them directly.
+  function wxFetchUrl(url) {
+    return HAS_GRID ? url : "http://127.0.0.1:8770/api/local/proxy?url=" + encodeURIComponent(url);
+  }
+
   var wxReq = null, wxTimer = null, failed = false, netUp = true, lastOk = null;
   function weather() {
     var w = CONFIG.weather;
@@ -411,7 +445,7 @@
     };
     x.onerror = x.ontimeout = function () { done(false); };
     x.timeout = 15000;
-    x.open("GET", u); x.send();
+    x.open("GET", wxFetchUrl(u)); x.send();
   }
 
   // --- offline indicator ---
@@ -529,7 +563,7 @@
       } catch (e) {}
     };
     x.timeout = 20000;
-    x.open("GET", "https://api.weather.gov/alerts/active?point=" + w.latitude + "," + w.longitude); x.send();
+    x.open("GET", wxFetchUrl("https://api.weather.gov/alerts/active?point=" + w.latitude + "," + w.longitude)); x.send();
   }
   var AQ = [[50, "Good", ""], [100, "Moderate", ""], [150, "Unhealthy for sensitive groups", "warn"],
     [200, "Unhealthy", "severe"], [300, "Very unhealthy", "severe"], [9999, "Hazardous", "severe"]];
@@ -548,8 +582,8 @@
       } catch (err) {}
     };
     x.timeout = 20000;
-    x.open("GET", "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + w.latitude +
-      "&longitude=" + w.longitude + "&current=us_aqi&timezone=auto"); x.send();
+    x.open("GET", wxFetchUrl("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + w.latitude +
+      "&longitude=" + w.longitude + "&current=us_aqi&timezone=auto")); x.send();
   }
 
   // --- market strip: indexes from Yahoo, then the data feed's chips (fetched by the setup helper) ---
