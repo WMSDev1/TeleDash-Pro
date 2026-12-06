@@ -22,6 +22,23 @@ projects, or passwords (not even well-known defaults). Defaults are generic.
 The service must also **run on a developer Mac** for testing: everything TV-specific (`luna-send`,
 paths under `/home/root`) degrades gracefully when absent.
 
+### webOS 4
+
+A 2018 set (Chromium 53, Node 0.12, cert stores older than Let's Encrypt) needs three things, all
+automatic and invisible on newer TVs:
+
+- **Layout:** the launcher grid falls back to flexbox through the `#grid.flexmode` class (a class, not
+  an inline style, so idle, brief and music modes can still hide the grid).
+- **Weather in the webview:** the webview can't verify Let's Encrypt hosts, so on that engine the app
+  reads the weather through `GET /api/local/proxy` (below).
+- **HTTPS from the helper:** `lib/http` trusts the TV's system bundle plus ISRG Root X1. Even so, Node
+  0.12 can't verify Google's or Spotify's chains (it follows the server's chain past the root it
+  already trusts). So on Node 0.x every HTTPS request goes through the TV's `curl`, one hop at a time;
+  redirects, size limit and timeout stay in `lib/http` and behave the same. curl's command line is only
+  `curl -q -K -`. The address, headers and body go in a config on its stdin, so no secret is ever
+  visible in the process list. `TELEDASH_HTTPS_VIA_CURL` overrides the choice: `0` never, `1` all
+  HTTPS, `all` plain http too (tests).
+
 ## Names and paths
 
 | Thing | Value |
