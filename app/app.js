@@ -70,8 +70,7 @@
       grid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
       grid.style.gap = gap + "px";
     } else {
-      grid.style.display = "flex";
-      grid.style.flexWrap = "wrap";
+      grid.classList.add("flexmode");                       // flex layout from the stylesheet (not inline), so body.idle/.brief can still hide #grid
       var cs = window.getComputedStyle(grid);
       inner = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     }
