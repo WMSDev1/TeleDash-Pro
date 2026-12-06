@@ -5,6 +5,9 @@
 #   sh teledash-kiosk.sh boot   at power-on: mark the boot in the usage log and, if enabled, keep
 #                               putting the dashboard in front while the TV starts up
 #   sh teledash-kiosk.sh        after a restart: just watch
+# - Waking from Quick Start+ is not a boot: the TV resumes on its last input (often an HDMI port with
+#   "No Signal"). So the kiosk also watches the power state, and when the TV comes back to Active from
+#   standby it does the same as at boot. Screen Off -> Active (the picture switched back on) is not a wake.
 # - The usage log is written whether or not the Home button is taken over: tiles are "ordered by
 #   use" with the default settings too. With ENABLED=0 nothing is ever launched.
 # - Home returns to the dashboard DELAY seconds after LG's home appears, except in "LG mode",
@@ -68,8 +71,32 @@ boot_settle() {
   echo "$(date +%T)  boot: gave up after 90 seconds"
 }
 
+# Power-on from Quick Start+: watch the power state and treat standby -> Active like a boot. Runs in
+# the background as a child of this script, so start.sh's stop (which takes every descendant) ends it.
+# Every change is logged, so the state names this TV uses show up in the kiosk log.
+watch_power() {
+  while true; do
+    was=""
+    luna-send -i luna://com.webos.service.tvpower/power/getPowerState '{"subscribe":true}' 2>/dev/null |
+    while read -r line; do
+      st=$(echo "$line" | sed -n 's/.*"state": *"\([^"]*\)".*/\1/p')
+      [ -z "$st" ] && continue
+      [ "$st" = "$was" ] && continue
+      echo "$(date +%T)  power: ${was:-start} -> $st"
+      if [ "$st" = Active ] && [ -n "$was" ] && [ "$was" != "Screen Off" ]; then
+        echo "$(date +%s) boot" >> "$USAGE"     # the TV was off: that time is not the last app's
+        read_conf
+        if [ "$ENABLED" = 1 ]; then boot_settle; else echo "            woke up; not launching (ENABLED=0)"; fi
+      fi
+      was=$st
+    done
+    sleep 5                      # the subscription ended: subscribe again
+  done
+}
+
 read_conf
 [ "$ENABLED" = 1 ] || echo "$(date +%T)  Home button not taken over (ENABLED=0): only logging app use"
+watch_power &
 
 # Keep the usage log to its last 6000 lines (roughly months of normal use). At power-on, mark the
 # boot so the app does not count the time the TV was off as time in the last app; a restart (a
