@@ -1,6 +1,6 @@
 "use strict";
 // The Node-0.12 fallbacks in lib/compat.js. On CI's modern Node the natives are never swapped
-// in, so the tests call the exported stand-ins directly to prove they behave. (ADR-34)
+// in, so the tests call the exported stand-ins directly to prove they behave.
 var t = require("./harness");
 var assert = require("assert");
 var compat = require("../lib/compat");

@@ -1,5 +1,5 @@
 "use strict";
-require("./lib/compat");                     // install Node-0.12 fallbacks before anything reads Buffer.from / url.URL (ADR-34)
+require("./lib/compat");                     // install Node-0.12 fallbacks before anything reads Buffer.from / url.URL
 // TeleDash Pro helper service (runs as root on the TV; CONTRACT.md "Service HTTP API").
 // Two audiences on one port:
 //   /api/local/*  the dashboard app on the TV itself (loopback connections only)

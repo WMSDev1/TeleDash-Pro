@@ -5,7 +5,7 @@
 // Node 8+ (that TV, CI, a dev Mac) every check below is already true and nothing changes.
 //
 // Written in Node-0.12 syntax on purpose (var/function only, no octal literals under "use
-// strict"): it has to parse and run on 0.12 to patch anything. See CONTRACT.md and ADR-34.
+// strict"): it has to parse and run on 0.12 to patch anything. See CONTRACT.md.
 //
 // Installs, each only if missing: Object.assign, Buffer.from, Buffer.alloc,
 // Buffer.prototype.indexOf, fs.mkdtempSync, crypto.timingSafeEqual, and a small stand-in for
@@ -13,7 +13,7 @@
 // stand-in covers only the members the helper reads (protocol, host, hostname, port, pathname,
 // search, hash, origin, href, searchParams.get/has) — it is not a complete WHATWG URL, and it
 // inherits legacy url.parse's quirks, so it is for this project's own trusted inputs, not a
-// general parser. The real proof is the helper running on the TV; see ADR-34.
+// general parser. The real proof is the helper running on the TV.
 
 var crypto = require("crypto");
 var nodeUrl = require("url");

@@ -39,7 +39,7 @@
   var TILE_H = 104;
 
   // webOS 6 (the 2021 OLED) has CSS grid; webOS 4's Chromium 53 does not, so the launcher grid
-  // falls back to flexbox there. One probe at startup drives it (ADR-34). Chromium 53 has no
+  // falls back to flexbox there. One probe at startup drives it. Chromium 53 has no
   // flex `gap` either, so the fallback uses tile widths and margins, not grid tracks.
   var HAS_GRID = !!(window.CSS && window.CSS.supports && window.CSS.supports("display", "grid"));
 
