@@ -3,8 +3,24 @@
 // Errors carry plain-English messages that never include the address (it may be a secret link).
 var http = require("http");
 var https = require("https");
+var fs = require("fs");
 var URL = require("url").URL;           // a global only from Node 10
 var util = require("./util");
+var ISRG_ROOT_X1 = require("./isrg-root-x1");   // Let's Encrypt root, missing from Node 0.12's built-in bundle
+
+// Trusted roots for HTTPS (CONTRACT.md "webOS 4"). Node 0.12's built-in root list predates Let's
+// Encrypt, so a direct handshake to a Let's Encrypt host (api.open-meteo.com) fails on the old TV.
+// Setting `ca` REPLACES the built-ins rather than adding to them, so we build a superset: the TV's
+// own system bundle (every usual root, the same file curl reads) plus ISRG Root X1 pinned in the
+// module beside this one, so open-meteo is trusted even on a TV whose system bundle was never patched.
+// We only set `ca` when that system bundle is present (i.e. on a TV/Linux); off it (a Mac dev box)
+// there is none, so `ca` stays unset and Node keeps its built-in roots.
+var CA = (function () {
+  var sys;
+  try { sys = fs.readFileSync("/etc/ssl/certs/ca-certificates.crt", "utf8"); } catch (e) { return null; }
+  if (sys.length < 50000) return null;              // not a real bundle: leave the built-ins alone
+  return [sys, ISRG_ROOT_X1];                       // the usual roots, plus ISRG for Let's Encrypt hosts
+})();
 
 function fail(message, code) {
   var e = util.httpError(502, message);
@@ -34,13 +50,15 @@ function request(opts) {
       var left = deadline - Date.now();
       if (left <= 0) return reject(fail(u.hostname + " took too long to answer.", "ETIMEDOUT"));
 
-      var req = (u.protocol === "https:" ? https : http).request({
+      var reqOpts = {
         hostname: u.hostname.replace(/^\[|\]$/g, ""),
         port: u.port || undefined,
         path: u.pathname + u.search,
         method: method,
         headers: h
-      }, function (res) {
+      };
+      if (CA && u.protocol === "https:") reqOpts.ca = CA;   // trust Let's Encrypt etc. on the old TV (see CA above)
+      var req = (u.protocol === "https:" ? https : http).request(reqOpts, function (res) {
         var status = res.statusCode;
         if ([301, 302, 303, 307, 308].indexOf(status) >= 0 && res.headers.location) {
           res.resume();
