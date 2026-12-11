@@ -99,6 +99,27 @@ find_node() {
 MODE=${1:-boot}
 mkdir -p "$DATA" && chmod 700 "$DATA"
 
+# One start.sh at a time. Two at once (seen after an automatic update: the app re-ran install.sh
+# while another run was under way) each found nothing to stop and each started a server and a
+# kiosk, leaving two kiosks and a server missing from server.pid. mkdir either creates the folder or
+# fails, in one step, so it works as a lock. A run that finds it waits, then does its own pass. A lock
+# whose owner is gone (killed, power cut) is taken over at once; after 60 s it is taken over anyway.
+LOCK=$DATA/start.lock
+n=0
+while ! mkdir "$LOCK" 2>/dev/null; do
+  holder=$(cat "$LOCK/pid" 2>/dev/null)
+  case "$holder" in
+    ''|*[!0-9]*) ;;                                        # just made, pid not written yet
+    *) kill -0 "$holder" 2>/dev/null || { rm -rf "$LOCK"; continue; } ;;
+  esac
+  n=$((n + 1))
+  if [ $n -ge 60 ]; then echo "another start.sh held the lock for 60 s; going ahead"; rm -rf "$LOCK"; continue; fi
+  sleep 1
+done
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 1' INT TERM          # so a stopped run still runs the EXIT trap and frees the lock
+
 # Full paths, exactly as started below: a bare "server/server.js" would also match some other
 # homebrew service whose pid happens to be in a stale pid file after a reboot.
 [ "$MODE" = server ] || stop_one kiosk "$APPDIR/system/teledash-kiosk.sh"

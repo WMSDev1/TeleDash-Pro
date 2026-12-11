@@ -107,6 +107,40 @@ function runServerOnly() {
   });
 }
 
+// Two start.sh runs at the same moment, and a lock left by a run that died. Same stand-in package
+// as above. Counts the stand-ins still alive afterwards: there must be one server and one kiosk.
+function runConcurrent(staleLock) {
+  var dir = fs.mkdtempSync(path.join(os.tmpdir(), "teledash-lock-"));
+  var bin = path.join(dir, "bin"), data = path.join(dir, "data");
+  ["bin", "data", "system", "server"].forEach(function (d) { fs.mkdirSync(path.join(dir, d)); });
+  fs.writeFileSync(path.join(bin, "luna-send"), "#!/bin/sh\n", { mode: 493 });
+  fs.copyFileSync(START, path.join(dir, "system", "start.sh"));
+  fs.writeFileSync(path.join(dir, "system", "teledash-kiosk.sh"), "sleep 30\n");
+  fs.writeFileSync(path.join(dir, "server", "server.js"), "setTimeout(function () {}, 30000);\n");
+  fs.writeFileSync(path.join(dir, "appinfo.json"), "{ \"version\": \"9.9.9\" }\n");
+  if (staleLock) { fs.mkdirSync(path.join(data, "start.lock")); fs.writeFileSync(path.join(data, "start.lock", "pid"), "999999\n"); }
+  var env = Object.assign({}, process.env, { PATH: bin + ":" + process.env.PATH, TELEDASH_DATA: data, TELEDASH_TMP: dir });
+  var script = path.join(dir, "system", "start.sh");
+  function run() {
+    return new Promise(function (resolve) {
+      cp.execFile("sh", [script, "restart"], { env: env, encoding: "utf8" }, function (err, out) { resolve(out); });
+    });
+  }
+  function living(file) {
+    var out = "";
+    try { out = cp.execFileSync("pgrep", ["-f", file], { encoding: "utf8" }); } catch (e) { out = ""; }
+    return out.trim() ? out.trim().split("\n").length : 0;
+  }
+  var t0 = Date.now();
+  return Promise.all(staleLock ? [run()] : [run(), run()]).then(function (outs) {
+    var r = { outs: outs, ms: Date.now() - t0, servers: living(path.join(dir, "server", "server.js")),
+      kiosks: living(path.join(dir, "system", "teledash-kiosk.sh")), lockLeft: fs.existsSync(path.join(data, "start.lock")) };
+    try { cp.execFileSync("sh", [script, "stop"], { env: env }); } catch (e) { /* best effort */ }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* best effort */ }
+    return r;
+  });
+}
+
 var cases = [
   ["waking from standby puts the dashboard in front", function () {
     return run(["Active", "Active Standby", "Active"], 1, 8000).then(function (r) {
@@ -142,6 +176,20 @@ var cases = [
       assert.ok(r.kioskAlive, "the kiosk was stopped");
       assert.notStrictEqual(r.serverAfter, r.serverBefore);
       assert.ok(!r.oldServerAlive && r.newServerAlive, JSON.stringify(r));
+    });
+  }],
+  ["two start.sh runs at once leave one server and one kiosk", function () {
+    return runConcurrent(false).then(function (r) {
+      assert.strictEqual(r.servers, 1, JSON.stringify(r));
+      assert.strictEqual(r.kiosks, 1, JSON.stringify(r));
+      assert.ok(!r.lockLeft, "the lock was not freed");
+    });
+  }],
+  ["a lock left by a run that died does not hold start.sh up", function () {
+    return runConcurrent(true).then(function (r) {
+      assert.ok(r.ms < 10000, "took " + r.ms + " ms");
+      assert.ok(/started server/.test(r.outs[0]), r.outs[0]);
+      assert.ok(!r.lockLeft, "the lock was not freed");
     });
   }],
   ["a helper that answers is left alone", function () {
