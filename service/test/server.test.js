@@ -119,6 +119,13 @@ t.test("local endpoints answer loopback with CORS", function () {
   });
 });
 
+t.test("health answers anyone, with no key (the kiosk's watchdog)", function () {
+  return req("GET", "/health").then(function (r) {
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.text, "ok\n");
+  });
+});
+
 t.test("night mode's picture endpoint", function () {
   return req("POST", "/api/local/night", { body: { on: "yes" } }).then(function (r) {
     assert.strictEqual(r.status, 400);

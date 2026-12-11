@@ -13,6 +13,9 @@
 # - Home returns to the dashboard DELAY seconds after LG's home appears, except in "LG mode",
 #   which the app's All apps tile turns on (/tmp/teledash-lgmode) and any other app turns off.
 # - kiosk.conf is re-read on every Home press, so a changed DELAY or ENABLED applies at once.
+# - It also watches the helper service: when the helper stops answering for WATCH_MISSES checks in a
+#   row, it restarts the helper alone (start.sh server). Found on a webOS 4 TV, where the helper's
+#   old Node froze for good while starting curl, so the tiles' logos and the weather disappeared.
 APP=com.teledashpro.dashboard
 HOME_APP=com.webos.app.home
 DATA=${TELEDASH_DATA:-/home/root/teledash}
@@ -22,6 +25,10 @@ OFF=$DATA/kiosk-off              # hard off switch: if this file exists, nothing
 LGMODE=$TMPD/teledash-lgmode     # written by the All apps tile
 USAGE=$DATA/usage.log            # "<unix seconds> <appId>" per foreground change; read by the app
 BRAKE=5                          # never bounce twice within this many seconds
+HERE=$(cd "$(dirname "$0")" && pwd -P)   # start.sh sits beside this script
+PORT=${TELEDASH_PORT:-8770}
+WATCH_SECS=${TELEDASH_WATCHDOG_SECS:-60} # how often the helper is checked
+WATCH_MISSES=3                   # unanswered checks in a row before the helper is restarted
 LAST=0
 
 # Value of KEY=... in kiosk.conf, read rather than sourced so the file can never run code.
@@ -94,9 +101,38 @@ watch_power() {
   done
 }
 
+# Does the helper answer at all? Any answer within 10 seconds counts. The TV's curl where it has
+# one, else BusyBox wget.
+helper_answers() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -s -m 10 -o /dev/null "http://127.0.0.1:$PORT/health" </dev/null
+  else
+    wget -q -T 10 -O /dev/null "http://127.0.0.1:$PORT/health" </dev/null
+  fi
+}
+
+# Restarts a helper that stopped answering. Not affected by kiosk-off: that switch is about
+# launching apps. A child of this script, so start.sh's stop ends it with the rest of the kiosk.
+# Three misses in a row (3 minutes), so a helper that is merely slow after a wake is left alone.
+watch_helper() {
+  miss=0
+  while true; do
+    sleep "$WATCH_SECS"
+    if helper_answers; then miss=0; continue; fi
+    miss=$((miss + 1))
+    echo "$(date +%T)  helper: no answer ($miss of $WATCH_MISSES)"
+    if [ $miss -ge $WATCH_MISSES ]; then
+      echo "$(date +%T)  helper: restarting it"
+      sh "$HERE/start.sh" server </dev/null 2>&1
+      miss=0
+    fi
+  done
+}
+
 read_conf
 [ "$ENABLED" = 1 ] || echo "$(date +%T)  Home button not taken over (ENABLED=0): only logging app use"
 watch_power &
+watch_helper &
 
 # Keep the usage log to its last 6000 lines (roughly months of normal use). At power-on, mark the
 # boot so the app does not count the time the TV was off as time in the last app; a restart (a

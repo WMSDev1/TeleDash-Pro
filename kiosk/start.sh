@@ -5,6 +5,8 @@
 # install.sh and the app report the reason instead of "installed".
 #   sh start.sh restart   from install.sh and the service: same, without the boot settle
 #   sh start.sh stop      stop both (uninstall.sh)
+#   sh start.sh server    restart only the helper service (the kiosk's watchdog, which must not stop
+#                         itself)
 # Old copies are found through pid files in $DATA, never with pkill -f: a pattern match can hit
 # the shell running this very script.
 # -P: the physical path, the same one node reports as its own location, so the service's restart
@@ -19,7 +21,7 @@ pid_matches() {
   [ "$1" = "$$" ] && return 1
   if [ -r "/proc/$1/cmdline" ]; then
     # arguments are NUL-separated; grep (BusyBox's too) stops at a NUL, so turn them into spaces
-    tr '\000' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -qF "$2"
+    tr '\000' ' ' 2>/dev/null < "/proc/$1/cmdline" | grep -qF "$2"
   else
     ps -p "$1" -o command= 2>/dev/null | grep -qF "$2"   # no /proc (developer Mac)
   fi
@@ -54,7 +56,7 @@ strays() {
   for d in /proc/[0-9]*; do
     p=${d#/proc/}
     [ "$p" = "$$" ] && continue
-    a1=$(tr '\000' '\n' < "$d/cmdline" 2>/dev/null | sed -n 2p)
+    a1=$(tr '\000' '\n' 2>/dev/null < "$d/cmdline" | sed -n 2p)
     [ "$a1" = "$1" ] && echo "$p"
   done
 }
@@ -99,7 +101,7 @@ mkdir -p "$DATA" && chmod 700 "$DATA"
 
 # Full paths, exactly as started below: a bare "server/server.js" would also match some other
 # homebrew service whose pid happens to be in a stale pid file after a reboot.
-stop_one kiosk "$APPDIR/system/teledash-kiosk.sh"
+[ "$MODE" = server ] || stop_one kiosk "$APPDIR/system/teledash-kiosk.sh"
 stop_one server "$APPDIR/server/server.js"
 [ "$MODE" = stop ] && exit 0
 
@@ -125,7 +127,9 @@ fi
 
 # The watcher always runs: it logs app use for the daily tile order, and takes over Home only
 # when kiosk.conf says ENABLED=1 (it re-reads that itself).
-if command -v luna-send >/dev/null 2>&1; then
+if [ "$MODE" = server ]; then
+  :                              # the kiosk that asked for this keeps running
+elif command -v luna-send >/dev/null 2>&1; then
   KARG=""; [ "$MODE" = boot ] && KARG=boot
   $NOHUP sh "$APPDIR/system/teledash-kiosk.sh" $KARG < /dev/null > "$(log_to "$TMPD/teledash-kiosk.log")" 2>&1 &
   echo $! > "$DATA/kiosk.pid"
