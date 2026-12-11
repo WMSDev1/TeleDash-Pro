@@ -428,7 +428,9 @@ never leaves the helper; the lines go only to the dashboard on the same TV.
   matching its own command line (`pkill -f <name>` run inside a shell whose command line contains
   `<name>` kills itself — use pid files in `$DATA`: `server.pid`, `kiosk.pid`). No argument = boot
   (the kiosk does its boot settle); `restart` skips the settle; `server` restarts only the service
-  (used by the kiosk's watchdog, which must not stop itself); `stop` stops both. The service runs
+  (used by the kiosk's watchdog, which must not stop itself); `stop` stops both. One run at a time:
+  a run takes the lock folder `$DATA/start.lock` (holding `pid`), waits while another run holds it,
+  takes it over at once when that pid is gone and after 60 s in any case, and removes it on exit. The service runs
   `start.sh restart` through a detached shell, because start.sh stops the server's process tree.
 - `system/uninstall.sh`: stops both, removes the boot hook; keeps `$DATA` unless given `--purge`.
 - The app, on launch, if Homebrew Channel's exec service answers and `$DATA/running-version` differs
