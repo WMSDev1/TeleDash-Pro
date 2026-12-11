@@ -460,6 +460,8 @@ function handle(req, res) {
   var route = u.pathname;
   if (!hostAllowed(req)) return json(res, 403, { error: "Use the TV's address (as in the QR code), not a host name." });
 
+  // The kiosk's watchdog asks this once a minute: any answer proves the helper is still serving.
+  if (req.method === "GET" && route === "/health") return send(res, 200, "ok\n", "text/plain; charset=utf-8");
   if (route.indexOf("/api/local/") === 0) return local(req, res, route, u.searchParams);
   if (route.indexOf("/icons/") === 0) return icon(req, res, route);
 

@@ -160,6 +160,10 @@ blocks DNS rebinding. Real clients always use an IP address (the QR code, `127.0
 Errors: HTTP 4xx/5xx with `{ "error": "<plain-English message>" }` (for example 404 when no feed is
 set up, 502 when the calendar or feed source fails); clients treat any non-2xx as "no data".
 
+### Health
+`GET /health` → `200`, `text/plain` body `ok\n`. Open to any caller, no key: it says nothing but
+"the helper is serving". The kiosk's watchdog uses it.
+
 ### Local endpoints — only from the TeleDash app on the TV itself
 Accepted only when the socket's remote address is loopback (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`)
 **and** the request carries header `X-TeleDash-Local: <contents of $DATA/local.token>`; anything else
@@ -414,7 +418,7 @@ never leaves the helper; the lines go only to the dashboard on the same TV.
   creates `$DATA` (700), writes the boot hook `90-teledash`, which runs `$APPDIR/system/start.sh`
   if it exists (and does nothing if the app was uninstalled), then runs `start.sh`. Idempotent.
   Prints `installed <version>` on success.
-- `system/start.sh [restart]`: (re)starts the service (`node $APPDIR/server/server.js`, logging to
+- `system/start.sh [restart|server|stop]`: (re)starts the service (`node $APPDIR/server/server.js`, logging to
   `/tmp/teledash-server.log`) if `node` exists (try `command -v node`, then `/usr/bin/node`), and the
   kiosk script (always, when `luna-send` exists: it logs app use, and takes over Home only when
   `kiosk.conf` says `ENABLED=1`); log files are removed before being written. Writes
@@ -423,7 +427,8 @@ never leaves the helper; the lines go only to the dashboard on the same TV.
   physical path (`pwd -P`), and old copies are recognised by the full script path. Stops old copies first without
   matching its own command line (`pkill -f <name>` run inside a shell whose command line contains
   `<name>` kills itself — use pid files in `$DATA`: `server.pid`, `kiosk.pid`). No argument = boot
-  (the kiosk does its boot settle); `restart` skips the settle; `stop` stops both. The service runs
+  (the kiosk does its boot settle); `restart` skips the settle; `server` restarts only the service
+  (used by the kiosk's watchdog, which must not stop itself); `stop` stops both. The service runs
   `start.sh restart` through a detached shell, because start.sh stops the server's process tree.
 - `system/uninstall.sh`: stops both, removes the boot hook; keeps `$DATA` unless given `--purge`.
 - The app, on launch, if Homebrew Channel's exec service answers and `$DATA/running-version` differs
@@ -436,6 +441,9 @@ never leaves the helper; the lines go only to the dashboard on the same TV.
   with `ENABLED=0` keeps logging but never launches anything (boot settle only when enabled). The
   `"<unix> boot"` line is written only at power-on (`boot` argument), not on a restart. The service
   writes `kiosk.conf` and runs `system/start.sh restart` when `home.*` settings change.
+- Helper watchdog (in the kiosk script, whatever `ENABLED` or `kiosk-off` say): every 60 seconds it
+  asks `GET http://127.0.0.1:8770/health` (curl, else BusyBox wget; 10-second limit). After 3
+  unanswered checks in a row it logs `helper: restarting it` and runs `system/start.sh server`.
 
 ## Automatic updates (service side; off by default)
 

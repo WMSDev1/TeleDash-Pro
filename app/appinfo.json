@@ -1,6 +1,6 @@
 {
   "id": "com.teledashpro.dashboard",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "vendor": "TeleDash Pro",
   "type": "web",
   "main": "index.html",
