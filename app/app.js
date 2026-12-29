@@ -187,12 +187,20 @@
   function forgetNight() { try { localStorage.removeItem(NIGHT_KEY); } catch (e) {} }
   function isNight() { return document.body.classList.contains("night"); }
   function nightHours(now) { return Helpers.inNight(CONFIG, now || new Date()); }
+  // Asks the helper to dim the picture or put it back. If it did not manage to (not running yet, or
+  // restarting), it is asked again when it returns and every minute: never a dim picture by day.
+  var pictureOwed = false;
+  function picture(on) {
+    pictureOwed = false;
+    Settings.night(on, function (d) { if (!(d && typeof d.night === "boolean") && on === isNight()) pictureOwed = true; });
+  }
+  function settlePicture() { if (pictureOwed) picture(isNight()); }
   function goNight(until) {                                    // until: when to end, for a restart; else the next morning
     clearTimeout(idleTimer);
     if (!isNight()) {
       nightEndsAt = until || +Helpers.nextNightEnd(CONFIG, new Date());
       store(NIGHT_KEY, nightEndsAt);
-      Settings.night(true);
+      picture(true);
     }
     document.body.classList.remove("brief");
     document.body.classList.add("night");
@@ -234,7 +242,7 @@
     if (!isNight()) return;
     document.body.classList.remove("night");
     forgetNight();
-    Settings.night(false);
+    picture(false);
   }
   function exitNight() {                                       // "Exit dark mode": the dashboard
     holdIdle = 0; ignoreClicks();
@@ -272,6 +280,7 @@
   // brighten a dim screen into the brief when the morning window opens, dim the brief when it
   // closes, refresh the brief, and pick up a new day's tile order.
   setInterval(function () {
+    settlePicture();
     if (isNight()) {
       if (Date.now() < nightEndsAt) return;
       closePanel();
@@ -886,7 +895,7 @@
   }
   function onStatus(up) {
     setHint(up ? "" : "Setup helper not running");
-    if (up) { calendar(); feed(); dailyOrder(); startPlayer(); }
+    if (up) { settlePicture(); calendar(); feed(); dailyOrder(); startPlayer(); }
   }
   // This TV as a Spotify device (player.js): online whenever Spotify is signed in, so it can be
   // chosen from a phone. Music that starts here opens the Music view, where it is shown, except in
@@ -936,7 +945,7 @@
   // was dimmed. Both come after Settings.start so that the picture call waits for the helper's key.
   var resume = Helpers.resumeNight(store(NIGHT_KEY), Date.now(), parseParams(window.PalmSystem && window.PalmSystem.launchParams));
   if (resume) goNight(resume);
-  else { forgetNight(); Settings.night(false); }
+  else { forgetNight(); picture(false); }
   helperCheck();
   if (/[?&]setup=demo/.test(location.search)) openSetup();
   if (Music.demo) openMusic();

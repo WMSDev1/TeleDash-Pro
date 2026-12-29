@@ -259,7 +259,11 @@ function finish(query) {
   query = query || {};
   var entry = typeof query.state === "string" ? pending.get(query.state) : null;
   if (entry) pending.delete(query.state);
-  if (!entry || entry.expires <= Date.now()) return Promise.reject(util.httpError(400, "This sign-in link has expired or was already used. Start again from the setup page."));
+  if (!entry || entry.expires <= Date.now()) {
+    var stray = util.httpError(400, "This sign-in link has expired or was already used. Start again from the setup page.");
+    stray.stray = true;                                          // anyone can open this address: not worth remembering
+    return Promise.reject(stray);
+  }
   if (query.error) return Promise.reject(util.httpError(400, query.error === "access_denied" ? "Home Assistant sign-in was cancelled." : "Home Assistant reported a problem with the sign-in."));
   if (!isToken(query.code)) return Promise.reject(util.httpError(400, "Home Assistant did not send a sign-in code."));
 
@@ -278,7 +282,7 @@ function finish(query) {
     }).then(function () {
       var before = secrets.load().homeAssistant || {};
       secrets.saveHomeAssistant(Object.assign({
-        address: entry.address, clientId: entry.clientId, refreshToken: t.refresh_token
+        address: entry.address, clientId: entry.clientId, refreshToken: t.refresh_token, refused: undefined
       }, tokenFields(t)));
       newSignIn();
       settings.save({ homeAssistant: { tile: true } });
@@ -305,11 +309,17 @@ function credentials() {
   return util.isObject(c) && c.refreshToken && c.address ? c : null;
 }
 
-// Home Assistant said no: leave it alone until the owner signs in again (or the helper restarts).
+// Home Assistant said no: leave it alone until the owner signs in again. Kept in secrets.json too,
+// so that restarts do not each spend another failed login: a few of those can get the TV banned.
 function refuse(mine) {
-  if (mine === signIn) { stopped = true; clearStateCache(); }
+  if (mine === signIn && credentials()) {
+    stopped = true;
+    clearStateCache();
+    try { secrets.saveHomeAssistant({ refused: true }); } catch (e) {}   // memory still holds it
+  }
   return signInAgain();
 }
+function halted() { var c = credentials(); return stopped || !!(c && c.refused); }
 
 // Concurrent callers share one renewal.
 function renew(c) {
@@ -336,10 +346,10 @@ function call(method, path, body, maxBytes) {
   function attempt(repeated) {
     var c = credentials();
     if (!c) return Promise.reject(notConnected());
-    if (stopped || mine !== signIn) return Promise.reject(signInAgain());
+    if (halted() || mine !== signIn) return Promise.reject(signInAgain());
     var fresh = isToken(c.accessToken) && c.accessToken !== refusedToken && c.expiry > Date.now() + 60000;
     return (fresh ? Promise.resolve(c.accessToken) : renew(c)).then(function (token) {
-      if (stopped || mine !== signIn) throw signInAgain();
+      if (halted() || mine !== signIn) throw signInAgain();
       var opts = { url: c.address + path, method: method, headers: { Authorization: "Bearer " + token, Accept: "application/json" } };
       if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
       return send(opts, maxBytes).then(function (r) {
@@ -418,7 +428,7 @@ function view(d, s) {
 // Cached for 1 s; concurrent callers share one read.
 function state() {
   if (!credentials()) return Promise.resolve({ connected: false });
-  if (stopped) return Promise.reject(signInAgain());
+  if (halted()) return Promise.reject(signInAgain());
   var now = Date.now();
   if (stateCache && now >= stateCache.at && now - stateCache.at < CACHE_MS) return Promise.resolve(stateCache.value);
   if (stateInFlight) return stateInFlight;
@@ -451,7 +461,19 @@ function devices() {
 
 // ---------- commands ----------
 
+// One at a time for each device, in the order they came, so two quick presses cannot swap places.
+var lastCommand = {};                          // id -> the promise of its latest command
 function command(body) {
+  var id = util.isObject(body) && typeof body.id === "string" ? "$" + body.id : "";
+  function run() { return obey(body); }
+  var p = has(lastCommand, id) ? lastCommand[id].then(run, run) : run();
+  lastCommand[id] = p;
+  function clear() { if (lastCommand[id] === p) delete lastCommand[id]; }
+  p.then(clear, clear);
+  return p;
+}
+
+function obey(body) {
   var id, kind, cmd, data = {};
   try {
     if (!util.isObject(body) || typeof body.id !== "string") throw util.httpError(400, "Send a command such as {\"id\": \"light.example\", \"do\": \"on\"}.");
@@ -487,7 +509,7 @@ function command(body) {
 }
 
 // What the setup page should say went wrong since the sign-in, or null.
-function problem() { return stopped && credentials() ? signInAgain().message : null; }
+function problem() { return halted() && credentials() ? signInAgain().message : null; }
 
 module.exports = {
   start: start, finish: finish, disconnect: disconnect,

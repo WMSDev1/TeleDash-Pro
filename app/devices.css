@@ -58,7 +58,8 @@
   transition: transform 0.14s ease-out;
 }
 
-#devices.stale .dev-list {
+#devices.stale .dev-main,
+#devices.stale .dev-bar {          /* the devices, not Exit dark mode: it always works */
   opacity: 0.45;
 }
 

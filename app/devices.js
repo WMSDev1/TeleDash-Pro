@@ -235,6 +235,7 @@ var Devices = (function () {
   var rows = [];
   var selected = -1;
   var hasChosen = false;
+  var listed = false;            // a device list has arrived since opening
   var loadState = "idle";        // "idle" | "loading" | "ready" | "empty" | "not_connected" | "error"
   var bannerError = "";
   var stale = false;
@@ -500,6 +501,10 @@ var Devices = (function () {
         bannerError = "";
         devices = mergeDevices(d.devices, pending, now);
         prunePending(now);
+        // Until now Exit dark mode was the only row. Someone pressing Down and OK for the first lamp
+        // must not find it selected when the lamps appear.
+        if (!listed && night && keepId === "__exit__") { selected = -1; keepId = null; }
+        listed = true;
         loadState = devices.length ? "ready" : "empty";
         rows = buildRows(devices, night);
         restoreSelection(keepId);
@@ -545,9 +550,9 @@ var Devices = (function () {
     }, SLOW_MS);
 
     getSrc().cmd(body, function (ans, status) {
+      if (!shown || myOpen !== openId || cmdSeqs[id] !== mySeq) return;   // a newer command has its own timer
       clearTimeout(slowTimers[id]);
       delete slowTimers[id];
-      if (!shown || myOpen !== openId || cmdSeqs[id] !== mySeq) return;
       var p = pending[id];
       if (status >= 200 && status < 300 && ans && ans.ok) {
         if (p) {
@@ -680,6 +685,7 @@ var Devices = (function () {
     rows = buildRows(devices, night);
     selected = -1;
     hasChosen = false;
+    listed = false;
     loadState = configured ? "loading" : (night ? "idle" : "not_connected");
     bannerError = configured || night ? "" : "Sign in to Home Assistant again on the setup page";
     stale = false;

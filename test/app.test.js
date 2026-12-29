@@ -66,7 +66,7 @@ function start(opts) {
     init: h => { Music.hooks = h; }, key: k => { t.musicKeys.push(k); },
     open: () => { Music.up = true; body.classList.add("music"); },
     close: () => { Music.up = false; body.classList.remove("music"); Music.hooks.onClose(); } };
-  const Settings = { night: on => { t.night.push(on); t.calls.push("night"); }, serviceUp: () => !!t.up, usage: cb => cb(""), calendar() {}, feed() {}, refresh() {},
+  const Settings = { night: (on, cb) => { t.night.push(on); t.calls.push("night"); if (cb) cb(t.helperDown ? null : { night: on, changed: true }); }, serviceUp: () => !!t.up, usage: cb => cb(""), calendar() {}, feed() {}, refresh() {},
     pair: cb => { t.pair = cb; }, start: (change, status, key) => { t.calls.push("start"); t.change = change; t.status = up => { t.up = up; status(up); }; } };
   function Bridge() {}
   Bridge.prototype.call = function (uri, p) {
@@ -229,6 +229,11 @@ t.pass(7 * MIN); assert.ok(t.dark()); assert.deepStrictEqual(t.night, [false, tr
 // Another app in front at night: its picture is never dimmed; the countdown restarts on return.
 t = start({ at: EVENING }); t.hide(true); t.pass(10 * MIN); assert.ok(!t.is("night")); assert.deepStrictEqual(t.night, [false]);
 t.hide(false); assert.ok(!t.is("idle")); t.pass(121000); assert.ok(t.dark());
+// The helper is away when dark mode ends: asked again each minute and when it is back, then no more.
+t = asleep(); t.helperDown = true; t.key(K.OK); t.devices.exit(); assert.deepStrictEqual(t.night, [false]);
+t.pass(MIN); assert.deepStrictEqual(t.night, [false, false]);
+t.helperDown = false; t.status(true); assert.deepStrictEqual(t.night, [false, false, false]);
+t.pass(MIN); assert.deepStrictEqual(t.night.slice(3), [true], "only the next dark mode (idle at 11 pm)");
 // By day, music starting here still opens the Music view, in place of the panel.
 t = start(); t.status(true); t.key(K.FIVE); t.player.onPlay(); assert.ok(t.music.isOpen() && !t.devices.isOpen());
 

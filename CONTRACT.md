@@ -104,9 +104,11 @@ Packaged with `ares-package --no-minify build/stage -o build`.
   "pinned": ["com.webos.app.hdmi1", "com.webos.app.home"],
   "home": { "opensDashboard": false, "delaySeconds": 1 },
   "updates": { "auto": false },
-  "music": { "tile": false, "fadeSeconds": 8, "fadeTo": 0, "skin": "retro" }
+  "music": { "tile": false, "fadeSeconds": 8, "fadeTo": 0, "skin": "retro" },
+  "homeAssistant": { "tile": false, "devices": [ {"id":"light.example","name":"Lamp A","room":"Living room"} ] }
 }
 ```
+(`homeAssistant.devices` is empty by default.)
 - `rev` increases by one on every save; the app re-applies settings when it changes.
 - `apps`: `null` = automatic (installed, visible, non-system apps from the TV's app list, ordered by
   use) followed by `HDMI 1`, `Set up`, `Morning brief`, `Night` and `All apps`; or an array `[{ "id", "title", "color"? }]`
@@ -156,7 +158,7 @@ Packaged with `ares-package --no-minify build/stage -o build`.
   `room` 0-40 (may be empty). It is an allowlist: the helper reads and controls nothing else.
 
 Secrets (`secrets.json`), write-only from the setup page:
-`{ "icalUrl", "google": { "clientId"?, "clientSecret"?, "refreshToken", "accessToken", "expiry", "tokenClientId" }, "spotify": { "clientId", "refreshToken", "accessToken", "expiry", "scope" }, "feedToken", "feedTokenOrigin", "homeAssistant": { "address", "clientId", "refreshToken", "accessToken", "expiry" } }` — `tokenClientId` is the client that issued the tokens; refreshes use that client
+`{ "icalUrl", "google": { "clientId"?, "clientSecret"?, "refreshToken", "accessToken", "expiry", "tokenClientId" }, "spotify": { "clientId", "refreshToken", "accessToken", "expiry", "scope" }, "feedToken", "feedTokenOrigin", "homeAssistant": { "address", "clientId", "refreshToken", "accessToken", "expiry", "refused"? } }` — `tokenClientId` is the client that issued the tokens; refreshes use that client
 
 ## Service HTTP API (port 8770)
 
@@ -388,7 +390,8 @@ refresh token unused for 90 days.
 **Rejected sign-in.** Home Assistant can ban an address after a few failed logins, so nothing is
 retried blindly. A 401 on a call allows one renewal and one repeat. If the renewal is refused, or
 the repeat is a 401 again, or any call gets a 403, the helper stops contacting Home Assistant until
-the owner signs in again (remembered in memory; a restart may try once more).
+the owner signs in again. The refusal is kept in `secrets.json`
+(`homeAssistant.refused`), so a restart does not try again.
 
 **`GET /api/local/homeassistant`**: `{ "connected": false }` when not signed in, else
 `{ "connected": true, "at": <ms>, "devices": [ { "id", "name", "room", "kind": "light" | "switch",
@@ -400,7 +403,8 @@ to 8 devices are read one by one (at most 4 at once), more with a single `/api/s
 **`POST /api/local/homeassistant`**: `{ "id", "do": "on" | "off" }` or
 `{ "id", "do": "brightness", "percent": 1-100 }`. An id outside `homeAssistant.devices` → 403; a
 bad command, or brightness for a switch → 400; an unavailable or missing device → 409. There is no
-toggle: the app sends the state it wants, so a repeat is harmless. Success empties the read cache.
+toggle: the app sends the state it wants, so a repeat is harmless. Commands for one device run one
+at a time, in order. Success empties the read cache.
 A timeout does not prove failure (Home Assistant carries on), so the app re-reads the state.
 
 Errors are `{ "error" }` in plain English: 409 sign in again; 502 Home Assistant did not answer.
@@ -419,7 +423,8 @@ and leaves dark mode itself to `app.js`.
 
 - `Devices.open({ "night": bool, "configured": bool, "onClose": fn(reason), "onExitNight": fn })`.
   `configured` is `homeAssistant.tile`. `night` uses a dim amber-red palette on black (no bright
-  surface or focus ring), adds an `Exit dark mode` row at the end, and selects **nothing** at first.
+  surface or focus ring), adds an `Exit dark mode` row at the end, and selects **nothing** at first,
+  nor when the first list arrives if only that row had been there to select.
   By day the first device is selected. Night without `configured` shows only `Exit dark mode`.
 - `Devices.close(reason)` (`"app"` when app.js closes it), `Devices.isOpen()`,
   `Devices.key(keyCode, repeat)`, `Devices.demo` (`?devices=demo`: invented devices, no helper).
@@ -477,7 +482,7 @@ and leaves dark mode itself to `app.js`.
   after it began also ends it, closing the menu first. Music starting on this TV does not end it or
   open the Music view. It survives the app being restarted (for example after Home): `localStorage`
   key `teledash.night` holds its end time, and a start before then goes straight back to it, unless
-  launched with `brief` or `music`. A repeated (held) key never opens the menu. Ending it calls `{"on": false}`; so does every app start that is not in night mode.
+  launched with `brief` or `music`. A repeated (held) key never opens the menu. Ending it calls `{"on": false}` (either call is repeated until the helper confirms it); so does every app start that is not in night mode.
 - Devices: the `Devices` tile (when `homeAssistant.tile`) or the number key 5 (53, 101) opens the
   Devices panel over the dashboard; from standby or the brief, 5 wakes the screen and opens it. 5
   does nothing in Music or Setup, or while the tile is off. While the panel is open it gets every

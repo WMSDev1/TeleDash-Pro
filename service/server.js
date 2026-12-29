@@ -541,7 +541,7 @@ function handle(req, res) {
         invalidate();
         redirect(res, "/setup?homeassistant=ok");
       }, function (e) {
-        lastHomeAssistantError = e && e.expose ? e.message : "Home Assistant sign-in did not complete.";
+        if (!e || !e.stray) lastHomeAssistantError = e && e.expose ? e.message : "Home Assistant sign-in did not complete.";
         if (!e || !e.expose) log("home assistant sign-in: " + (e && e.name));   // not the message: it could name the address
         redirect(res, "/setup?homeassistant=error");
       });

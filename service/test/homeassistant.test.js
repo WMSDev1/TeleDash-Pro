@@ -421,7 +421,14 @@ t.test("stop: a refused renewal is the last call until the owner signs in again"
     assert.deepStrictEqual(fake.calls, ["GET /api/states/light.sofa", "POST /auth/token"]);
     assert.ok(/Sign in again/.test(ha.problem()));
     return silentFrom(2);
+  }).then(function () {
+    ha._restart();                                               // the helper restarts: still not one more call
+    assert.ok(/Sign in again/.test(ha.problem()));
+    return t.rejects(function () { return ha.state(); }, /Sign in again/, 409);
+  }).then(function () {
+    assert.strictEqual(fake.calls.length, 2);
   }).then(signIn).then(function () {
+    assert.strictEqual(secrets.load().homeAssistant.refused, undefined);
     assert.strictEqual(ha.problem(), null);
     return ha.state();
   }).then(function (r) { assert.strictEqual(r.connected, true); });
@@ -507,6 +514,15 @@ t.test("commands: unlisted, bad, unavailable, missing and undimmable are refused
     .then(no({ id: "light.dead", do: "on" }, /not available/, 409)).then(no({ id: "light.gone", do: "on" }, /no longer has/, 409))
     .then(no({ id: "light.hall", do: "brightness", percent: 50 }, /cannot be dimmed/, 400))
     .then(function () { assert.deepStrictEqual(calls("POST"), []); });
+});
+
+t.test("commands: two for one device never overlap and keep their order", function () {
+  ready(["light.sofa"]);
+  fake.delay = 20;
+  return Promise.all([ha.command({ id: "light.sofa", do: "off" }), ha.command({ id: "light.sofa", do: "on" })]).then(function () {
+    assert.deepStrictEqual(fake.calls, ["GET /api/states/light.sofa", "POST /api/services/light/turn_off", "GET /api/states/light.sofa", "POST /api/services/light/turn_on"]);
+    assert.strictEqual(fake.most, 1);
+  });
 });
 
 t.test("commands: a timeout is a 502 and leaves the next read fresh", function () {

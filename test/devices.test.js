@@ -386,6 +386,21 @@ for (const answer of [{ data: { error: "No" }, status: 502 }, { data: { ok: true
   assert.notStrictEqual(first(), row);
 }
 
+// Dark: Down pressed while the list is loading lands on Exit; when the devices arrive nothing is
+// selected, so an OK meant for the first lamp cannot light up the room. While loading, Exit works.
+for (const slow of [true, false]) {
+  resetEnv();
+  let exits = 0;
+  readQueue.push("defer");
+  Devices.open({ night: true, configured: true, onExitNight: () => exits++ });
+  Devices.key(K.DOWN, false);
+  if (slow) reads[0].cb({ connected: true, at: now, devices: sampleDevices() }, 200);
+  Devices.key(K.OK, false);
+  assert.strictEqual(exits, slow ? 0 : 1);
+  assert.strictEqual(cmds.length, 0);
+  if (slow) { Devices.key(K.DOWN, false); assert.strictEqual(T.state().rows[T.state().selected].id, "light.lamp_a"); }
+}
+
 // Room names are data, never object properties.
 assert.strictEqual(T.buildRows([{ id: "light.x", name: "X", room: "constructor", state: "on" }], false).length, 2);
 
