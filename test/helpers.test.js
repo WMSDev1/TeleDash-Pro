@@ -93,4 +93,49 @@ assert.deepStrictEqual(U.order(H.tiles(null, tv), { "b.app": 10 }, H.pinnedIds(n
 const picked = [{ id: "b.app", title: "B" }, { id: "a.app", title: "A" }, { id: "com.webos.app.home", title: "All apps", exit: true }];
 assert.deepStrictEqual(U.order(H.tiles(picked, tv), { "a.app": 10 }, H.pinnedIds(picked, ["com.webos.app.home"])).map(x => x.id),
   ["a.app", "b.app", "teledash.setup", "teledash.brief", "teledash.night", "com.webos.app.home"]);
+// The Devices tile (settings.homeAssistant.tile): after Music, just before Set up, pinned, exactly once.
+t = H.tiles(null, tv, true, true);
+assert.deepStrictEqual(t.map(x => x.id), ["a.app", "b.app", "com.webos.app.hdmi1", "teledash.music", "teledash.devices", "teledash.setup", "teledash.brief", "teledash.night", "com.webos.app.home"]);
+assert.strictEqual(t[4].devices, true); assert.strictEqual(t[4].title, "Devices");
+assert.deepStrictEqual(H.tiles([{ id: "teledash.devices", title: "X" }, { id: "b.app", title: "B" }], tv, false, true).map(x => x.id),
+  ["b.app", "teledash.devices", "teledash.setup", "teledash.brief", "teledash.night", "com.webos.app.home"]);
+assert.strictEqual(H.tiles([{ id: "teledash.devices", title: "X" }], tv, true, false).filter(x => x.id === "teledash.devices").length, 0);
+assert.ok(H.pinnedIds(null, []).indexOf(H.DEVICES_ID) >= 0 && H.pinnedIds([], []).indexOf(H.DEVICES_ID) >= 0);
+assert.strictEqual(U.order(H.tiles(null, tv, true, true), { "b.app": 10, "teledash.devices": 99 }, H.pinnedIds(null, D.pinned))[4].id, "teledash.devices");
+// Restarting in night mode.
+const noon = +new Date(2026, 10, 16, 12, 0), HOUR = 3600000;
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, {}), noon + HOUR);
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, null), noon + HOUR);
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, { idle: true }), noon + HOUR);
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, { night: true }), noon + HOUR);
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, { brief: true }), 0);
+assert.strictEqual(H.resumeNight(noon + HOUR, noon, { music: true }), 0);
+assert.strictEqual(H.resumeNight(noon + 26 * HOUR, noon, {}), 0);
+[noon, noon - 1, 0, null, undefined, NaN, Infinity, "x", String(noon + HOUR), true, {}].forEach(v => assert.strictEqual(H.resumeNight(v, noon, {}), 0, String(v)));
+// keyAction: every key code there is (and none), in every combination of what can be on screen.
+const FLAGS = ["night", "panel", "overlay", "music", "standby", "devicesTile", "musicTile", "held"];
+const KEYS = [undefined, NaN]; for (let k = 0; k <= 1100; k++) KEYS.push(k);
+for (let bits = 0; bits < 1 << FLAGS.length; bits++) {
+  const s = {}; FLAGS.forEach((f, i) => { s[f] = !!(bits & (1 << i)); });
+  KEYS.forEach(k => [false, true].forEach(rep => {
+    const got = H.keyAction(s, k, rep), at = JSON.stringify(s) + " key " + k + " repeat " + rep + ": " + got;
+    if (rep && s.held) { assert.strictEqual(got, "none", at); return; }
+    if (s.panel) { assert.strictEqual(got, "panel", at); return; }            // the open panel gets every key
+    if (s.night) { assert.strictEqual(got, rep ? "none" : "menu", at); return; }   // night mode: the menu, whatever the key
+    assert.notStrictEqual(got, "menu", at);
+    if (rep && k === 13) assert.strictEqual(got, "none", at);
+    if (rep && !s.overlay && !s.music && !(k >= 37 && k <= 40)) assert.strictEqual(got, "none", at);
+    if (rep && s.standby && !s.overlay && !s.music) assert.strictEqual(got, "none", at);
+    if (s.overlay && !(rep && k === 13)) assert.strictEqual(got, "overlay", at);
+    if (/evices$/.test(got)) assert.ok((k === 53 || k === 101) && s.devicesTile && !s.overlay && !s.music && !rep, at);
+  }));
+}
+const dash = { devicesTile: true, musicTile: true }, act = (s, k, r) => H.keyAction(s, k, !!r);
+assert.deepStrictEqual([37, 38, 39, 40, 13, 48, 96, 406, 403, 404, 405, 53, 101, 461].map(k => act(dash, k)),
+  ["left", "up", "right", "down", "launch", "openSetup", "openSetup", "openSetup", "night", "brief", "openMusic", "openDevices", "openDevices", "pass"]);
+assert.deepStrictEqual([405, 53, 101].map(k => act({}, k)), ["pass", "pass", "pass"]);
+assert.strictEqual(act(dash, 39, true), "right");
+assert.strictEqual(act({ standby: true, devicesTile: true }, 53), "wakeDevices");
+assert.strictEqual(act({ standby: true }, 53), "wake"); assert.strictEqual(act({ standby: true, devicesTile: true }, 13), "wake");
+assert.strictEqual(act({ music: true, devicesTile: true }, 53), "music");
 console.log("helpers ok");
