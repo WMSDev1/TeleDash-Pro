@@ -226,6 +226,9 @@ t.pair({ url: "http://192.168.1.50:8770/s/EXAMPLE1", code: "EXAMPLE1" }); assert
 // Standby becomes night mode when night hours start.
 t = start({ at: new Date(2026, 10, 16, 21, 50) }); t.pass(5 * MIN); assert.ok(t.is("idle") && !t.is("night"));
 t.pass(7 * MIN); assert.ok(t.dark()); assert.deepStrictEqual(t.night, [false, true]);
+// Another app in front at night: its picture is never dimmed; the countdown restarts on return.
+t = start({ at: EVENING }); t.hide(true); t.pass(10 * MIN); assert.ok(!t.is("night")); assert.deepStrictEqual(t.night, [false]);
+t.hide(false); assert.ok(!t.is("idle")); t.pass(121000); assert.ok(t.dark());
 // By day, music starting here still opens the Music view, in place of the panel.
 t = start(); t.status(true); t.key(K.FIVE); t.player.onPlay(); assert.ok(t.music.isOpen() && !t.devices.isOpen());
 

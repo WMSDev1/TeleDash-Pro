@@ -243,6 +243,7 @@
     if (askLater) { askLater = false; askConsent(); }
   }
   function goIdle() {
+    if (document.hidden) return;                               // another app is in front: never dim its picture; coming back restarts the countdown
     if (overlay) { idleTimer = setTimeout(goIdle, idleMs); return; }   // not while the setup screen is up
     if (Music.isOpen()) {
       if (Music.playing()) { idleTimer = setTimeout(goIdle, idleMs); return; }   // never while music plays in the Music view
@@ -277,7 +278,8 @@
       endNight();
       goIdle();                                                // the brief, or plain standby
     }
-    else if (isIdle() && !isBrief() && nightHours()) { goNight(); return; }
+    else if (document.hidden) return;                          // another app is in front
+    if (isIdle() && !isBrief() && nightHours()) { goNight(); return; }
     if (isIdle() && inMorning()) showBrief();
     else if (isBrief() && !inMorning() && Date.now() >= briefUntil) goIdle();
     else if (isBrief()) renderBrief();

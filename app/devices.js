@@ -404,8 +404,7 @@ var Devices = (function () {
         rowEls.push(el);
       })(i, rows[i]);
     }
-    footEl.textContent = night ? "Up/Down select \u00b7 OK toggle \u00b7 Left/Right dim \u00b7 Back close" :
-      "OK on/off \u00b7 Left/Right dim \u00b7 Back close";
+    footEl.textContent = "OK on/off \u00b7 Left/Right dim \u00b7 Back close";
     updateScroll();
   }
 
