@@ -45,6 +45,9 @@ var DEFAULTS = {
   // (0 = never). fadeTo: percent of full opacity they rest at once faded (0 = gone).
   // skin: "retro" (a late-90s desktop player), "modern" (the dashboard's own plain style) or
   // "slim" (one strip along the bottom).
-  music: { tile: false, fadeSeconds: 8, fadeTo: 0, skin: "retro" }
+  music: { tile: false, fadeSeconds: 8, fadeTo: 0, skin: "retro" },
+  // Home Assistant (the Devices panel). tile: show the Devices tile; signing in on the setup page
+  // turns it on. devices: what the owner chose, in order: [{ id: "light.example", name, room }].
+  homeAssistant: { tile: false, devices: [] }
 };
 if (typeof module !== "undefined") module.exports = DEFAULTS;
