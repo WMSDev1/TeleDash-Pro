@@ -18,6 +18,7 @@ var secrets = require("./lib/secrets");
 var session = require("./lib/session");
 var google = require("./lib/google");
 var spotify = require("./lib/spotify");
+var homeassistant = require("./lib/homeassistant");
 var feed = require("./lib/feed");
 var tv = require("./lib/tv");
 var updates = require("./lib/updates");
@@ -31,6 +32,7 @@ var CACHE_MS = 5 * 60 * 1000;
 var log = util.log;
 var lastGoogleError = null;
 var lastSpotifyError = null;
+var lastHomeAssistantError = null;
 
 // ---------- responses ----------
 
@@ -130,12 +132,12 @@ function origin() {
 
 function connected(s) {
   var st = secrets.stored();
-  return { ical: st.icalUrl, google: st.googleSignedIn, spotify: st.spotifySignedIn, feed: !!(s.feed.enabled && s.feed.url) };
+  return { ical: st.icalUrl, google: st.googleSignedIn, spotify: st.spotifySignedIn, homeAssistant: st.homeAssistant, feed: !!(s.feed.enabled && s.feed.url) };
 }
 
 // Short-lived caches for upstream reads; any settings or secrets change empties them.
 var cache = {};
-function invalidate() { cache = {}; }
+function invalidate() { cache = {}; homeassistant.clearStateCache(); }
 function cached(key, fn) {
   var c = cache[key], now = Date.now();
   if (c && now - c.at < CACHE_MS) return c.promise;
@@ -296,6 +298,15 @@ function local(req, res, route, query) {
       return r.settings.music;
     }).then(function (r) { json(res, 200, r, CORS); }, function (e) { fail(res, e, CORS); });
   }
+  // Home Assistant (CONTRACT.md "Home Assistant"): the devices chosen on the setup page, no others.
+  if (key === "GET /api/local/homeassistant") {
+    return Promise.resolve().then(function () { return homeassistant.state(); })
+      .then(function (r) { json(res, 200, r, CORS); }, function (e) { fail(res, e, CORS); });
+  }
+  if (key === "POST /api/local/homeassistant") {
+    return readJsonBody(req).then(function (b) { return homeassistant.command(b); })
+      .then(function (r) { json(res, 200, r, CORS); }, function (e) { fail(res, e, CORS); });
+  }
   // Playing on the TV itself (CONTRACT.md "Playing on the TV"): a token for Spotify's player in
   // the dashboard, the repair that player needs on this TV's browser engine, and the sound the TV
   // is playing, measured for the visualizers.
@@ -336,7 +347,8 @@ function statusView() {
   return {
     version: config.version, connected: connected(s), stored: secrets.stored(), update: updates.status(),
     google: { available: !!config.pagesBase, builtIn: !!config.googleClient, redirectUri: config.pagesBase ? google.redirectUri(config.pagesBase) : null, lastError: lastGoogleError },
-    spotify: { available: !!config.pagesBase, redirectUri: config.pagesBase ? spotify.redirectUri(config.pagesBase) : null, lastError: lastSpotifyError }
+    spotify: { available: !!config.pagesBase, redirectUri: config.pagesBase ? spotify.redirectUri(config.pagesBase) : null, lastError: lastSpotifyError },
+    homeAssistant: { lastError: lastHomeAssistantError || homeassistant.problem() }
   };
 }
 
@@ -369,6 +381,10 @@ function setup(req, res, route) {
   }, function (e) { fail(res, e); });
   if (key === "GET /api/google/calendars") return google.calendars().then(function (c) { json(res, 200, c); }, function (e) { fail(res, e); });
 
+  if (key === "GET /api/homeassistant/devices") {
+    return homeassistant.devices().then(function (d) { json(res, 200, d); }, function (e) { fail(res, e); });
+  }
+
   if (key === "PUT /api/settings") {
     return readJsonBody(req).then(function (patch) {
       var r = settings.save(patch);
@@ -384,6 +400,14 @@ function setup(req, res, route) {
       invalidate();
       json(res, 200, { ok: true });
     }).catch(function (e) { fail(res, e); });
+  }
+  if (key === "DELETE /api/secrets/homeAssistant") {
+    return Promise.resolve().then(function () {
+      var asked = homeassistant.disconnect();             // forgotten here at once, whatever Home Assistant says
+      lastHomeAssistantError = null;
+      afterSettingsSaved(settings.save({ homeAssistant: { tile: false } }));
+      return asked;
+    }).then(function (revoked) { json(res, 200, { ok: true, revoked: revoked }); }, function (e) { fail(res, e); });
   }
   var del = /^\/api\/secrets\/([A-Za-z]+)$/.exec(route);
   if (m === "DELETE" && del) {
@@ -411,6 +435,13 @@ function setup(req, res, route) {
       var sr = spotify.start(origin(), config.pagesBase);
       return json(res, 200, { authUrl: sr.authUrl });
     } catch (e) { return fail(res, e); }
+  }
+  if (key === "POST /api/homeassistant/start") {
+    return readJsonBody(req).then(function (b) {
+      var r = homeassistant.start(origin(), util.isObject(b) ? b.address : null);
+      lastHomeAssistantError = null;
+      json(res, 200, { authUrl: r.authUrl });
+    }).catch(function (e) { fail(res, e); });
   }
   // Not in the contract's table: the phone cannot reach /api/local/update, so "Update now" on
   // the setup page uses this session-protected twin.
@@ -501,6 +532,18 @@ function handle(req, res) {
         lastGoogleError = e.expose ? e.message : "Google sign-in did not complete.";
         if (!e.expose) log("google sign-in: " + e.message);
         redirect(res, "/setup?google=error");
+      });
+    }
+    // Home Assistant sends the phone straight back here (no Pages relay: both are on this network).
+    if (route === "/oauth/homeassistant") {
+      return homeassistant.finish({ code: u.searchParams.get("code"), state: u.searchParams.get("state"), error: u.searchParams.get("error") }).then(function () {
+        lastHomeAssistantError = null;
+        invalidate();
+        redirect(res, "/setup?homeassistant=ok");
+      }, function (e) {
+        if (!e || !e.stray) lastHomeAssistantError = e && e.expose ? e.message : "Home Assistant sign-in did not complete.";
+        if (!e || !e.expose) log("home assistant sign-in: " + (e && e.name));   // not the message: it could name the address
+        redirect(res, "/setup?homeassistant=error");
       });
     }
     if (route === "/favicon.ico") { res.writeHead(204); return res.end(); }

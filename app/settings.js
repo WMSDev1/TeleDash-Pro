@@ -175,6 +175,8 @@ var Settings = (function () {
     musicToken: function (cb) { call("GET", "/api/local/music/token", null, cb); },
     musicFix: function (cb) { call("POST", "/api/local/music/player", {}, cb); },
     sound: sound,
+    devices: function (cb) { call("GET", "/api/local/homeassistant", null, cb); },
+    devicesDo: function (body, cb) { call("POST", "/api/local/homeassistant", body, cb); },
     pair: function (cb) { req("POST", "/api/local/pair", function (d) { cb(d && d.url ? d : null); }, 8000); },
     KEY: KEY
   };

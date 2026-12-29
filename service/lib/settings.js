@@ -27,7 +27,8 @@ var DEFAULTS = {
   pinned: ["com.webos.app.hdmi1", "com.webos.app.home"],
   home: { opensDashboard: false, delaySeconds: 1 },
   updates: { auto: false },
-  music: { tile: false, fadeSeconds: 8, fadeTo: 0, skin: "retro" }
+  music: { tile: false, fadeSeconds: 8, fadeTo: 0, skin: "retro" },
+  homeAssistant: { tile: false, devices: [] }
 };
 
 function clone(x) { return JSON.parse(JSON.stringify(x)); }
@@ -126,6 +127,9 @@ function feedUrl(v, name) {
   if (u.protocol !== "https:") bad(name + " must start with https:// (or use github:owner/repo/path).");
   return v;
 }
+
+// Home Assistant entity ids the helper can control. A new device kind starts here.
+var DEVICE_ID = /^(?:light|switch)\.[a-z0-9_]+$/;
 
 var V = {
   apps: function (v) {
@@ -245,6 +249,22 @@ var V = {
       fadeSeconds: int(o.fadeSeconds, "music.fadeSeconds", 0, 600),
       fadeTo: int(o.fadeTo, "music.fadeTo", 0, 100),
       skin: oneOf(o.skin, "music.skin", ["retro", "modern", "slim"])
+    };
+  },
+  // Home Assistant. devices is the allowlist: the helper reads and switches nothing else, and only
+  // the kinds listed in DEVICE_ID. Its order is the order on screen.
+  homeAssistant: function (v, cur) {
+    var o = merge(v, Object.assign({}, DEFAULTS.homeAssistant, cur), "homeAssistant", ["tile", "devices"]), seen = {};
+    return {
+      tile: bool(o.tile, "homeAssistant.tile"),
+      devices: list(o.devices, "homeAssistant.devices", 40).map(function (d, i) {
+        var n = "homeAssistant.devices[" + i + "]";
+        onlyKeys(d, n, ["id", "name", "room"]);
+        if (typeof d.id !== "string" || d.id.length > 120 || !DEVICE_ID.test(d.id)) bad(n + ".id is not a light or a switch.");
+        if (Object.prototype.hasOwnProperty.call(seen, d.id)) bad(n + " is listed twice.");
+        seen[d.id] = true;
+        return { id: d.id, name: text(d.name, n + ".name", 40), room: text(d.room === undefined ? "" : d.room, n + ".room", 40, true) };
+      })
     };
   }
 };

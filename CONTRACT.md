@@ -104,9 +104,11 @@ Packaged with `ares-package --no-minify build/stage -o build`.
   "pinned": ["com.webos.app.hdmi1", "com.webos.app.home"],
   "home": { "opensDashboard": false, "delaySeconds": 1 },
   "updates": { "auto": false },
-  "music": { "tile": false, "fadeSeconds": 8, "fadeTo": 0, "skin": "retro" }
+  "music": { "tile": false, "fadeSeconds": 8, "fadeTo": 0, "skin": "retro" },
+  "homeAssistant": { "tile": false, "devices": [ {"id":"light.example","name":"Lamp A","room":"Living room"} ] }
 }
 ```
+(`homeAssistant.devices` is empty by default.)
 - `rev` increases by one on every save; the app re-applies settings when it changes.
 - `apps`: `null` = automatic (installed, visible, non-system apps from the TV's app list, ordered by
   use) followed by `HDMI 1`, `Set up`, `Morning brief`, `Night` and `All apps`; or an array `[{ "id", "title", "color"? }]`
@@ -149,8 +151,14 @@ Packaged with `ares-package --no-minify build/stage -o build`.
   beat while Spotify plays and say so. In a browser on a computer, C shares a tab's or the screen's
   sound and M the microphone.
 
+- `homeAssistant.tile`: show the `Devices` tile (internal id `teledash.devices`, always pinned,
+  placed just before `Set up`, after `Music`). Home Assistant sign-in sets it to `true`; removing
+  the sign-in sets it to `false`. `homeAssistant.devices`: up to 40 of `{ "id", "name", "room" }`,
+  in screen order, ids unique and matching `(light|switch).<a-z0-9_>`, `name` 1-40 characters,
+  `room` 0-40 (may be empty). It is an allowlist: the helper reads and controls nothing else.
+
 Secrets (`secrets.json`), write-only from the setup page:
-`{ "icalUrl", "google": { "clientId"?, "clientSecret"?, "refreshToken", "accessToken", "expiry", "tokenClientId" }, "spotify": { "clientId", "refreshToken", "accessToken", "expiry", "scope" }, "feedToken", "feedTokenOrigin" }` — `tokenClientId` is the client that issued the tokens; refreshes use that client
+`{ "icalUrl", "google": { "clientId"?, "clientSecret"?, "refreshToken", "accessToken", "expiry", "tokenClientId" }, "spotify": { "clientId", "refreshToken", "accessToken", "expiry", "scope" }, "feedToken", "feedTokenOrigin", "homeAssistant": { "address", "clientId", "refreshToken", "accessToken", "expiry", "refused"? } }` — `tokenClientId` is the client that issued the tokens; refreshes use that client
 
 ## Service HTTP API (port 8770)
 
@@ -187,6 +195,8 @@ The web app calls these at `http://127.0.0.1:8770`; it reads the key at start, a
 | `GET /api/local/music/token` | `{ "token", "expires" }`: Spotify's current access token and when it runs out (Unix milliseconds), for Spotify's player in the dashboard (see "Playing on the TV"). Not signed in, or signed in without the player's permissions → 409 with what to do |
 | `POST /api/local/music/player` | Repairs Spotify's player in the dashboard page (see "Playing on the TV") → `{ "available": true, "fixed": <number of player frames carrying the repair> }`, or `{ "available": false, "reason": "closed" \| "no page" \| "busy" \| "timeout" \| "refused" }` when the TV's inspector cannot be used. Always 200 |
 | `GET /api/local/music/sound` | `text/plain`, and it stays open: one line per 1/30 s of the sound the TV is playing, until the app closes the request (see "Playing on the TV"). 404 when the TV offers no sound to measure |
+| `GET /api/local/homeassistant` | the chosen devices and their state (see "Home Assistant") |
+| `POST /api/local/homeassistant` | switches or dims one chosen device (see "Home Assistant") → `{ "ok": true }` |
 | `GET /api/local/music/list?kind=<kind>&id=<id>&offset=<n>&q=<text>` | `{ "items": [ { "kind", "uri", "id", "title", "subtitle", "art", "active"? } ], "next": <offset> or null }` (see "Spotify"). Unknown kind → 400 |
 
 ### Setup endpoints — from a phone on the same network
@@ -199,6 +209,10 @@ The web app calls these at `http://127.0.0.1:8770`; it reads the key at start, a
 | `POST /api/secrets` | `{ "icalUrl"? , "google": { "clientId", "clientSecret" }?, "spotify": { "clientId" }?, "feedToken"? }` → `{ "ok": true }`; values never echoed back. `icalUrl` must be `https://` or `webcal://` (stored as `https://`). The Spotify client ID is 32 hex characters; saving a different one forgets the earlier Spotify sign-in |
 | `DELETE /api/secrets/<icalUrl|google|spotify|feedToken>` | removes it; removing the secret of the current `calendar.source` also sets it to `"none"`; removing `spotify` also sets `music.tile` to `false` |
 | `POST /api/spotify/start` | `{ "authUrl" }` (see "Spotify"); error if `pagesBase` is empty or no Spotify client ID is saved |
+| `POST /api/homeassistant/start` | body `{ "address" }` → `{ "authUrl" }` (see "Home Assistant"). Does not need `pagesBase` |
+| `GET /oauth/homeassistant?code&state` | Home Assistant's return address: no session cookie needed (single-use `state` nonce + PKCE); redirects to `/setup?homeassistant=ok` or `/setup?homeassistant=error` |
+| `GET /api/homeassistant/devices` | every light and switch Home Assistant has, for choosing: `[ { "id", "name", "kind", "state" } ]`, by name |
+| `DELETE /api/secrets/homeAssistant` | asks Home Assistant to revoke the sign-in (best effort), forgets it and sets `homeAssistant.tile` to `false`; the chosen devices are kept |
 | `GET /api/apps` | installed apps `[ { "id", "title" } ]` (via `luna-send ... listApps`; `[]` off-TV) |
 | `POST /api/google/start` | `{ "authUrl" }` (see below); error if `pagesBase` is empty or there is no client (built-in or own) |
 | `GET /api/google/calendars` | `[ { "id", "summary", "primary" } ]` |
@@ -348,6 +362,87 @@ to −18 dB, in the visualizers' 64 bands, lifted by up to 29 dB so quiet playba
 picture), then 256 bytes of waveform (128 is the middle). The sound itself is never stored and
 never leaves the helper; the lines go only to the dashboard on the same TV.
 
+## Home Assistant
+
+Only the helper talks to Home Assistant; the app and the phone never get its tokens. The address is
+not a setting either: it stays in `secrets.json` and in no error message or log line.
+
+**Address.** `http://<private IPv4>[:port]`, port 8123 when left out, nothing after it. A bare
+`192.168.1.50` is accepted and completed. Names, public addresses and `https://` are refused with a
+plain-English 400: names may not resolve on the TV, and https on Node 0.x would start one curl per
+read. Requests follow no redirects and never send `X-Forwarded-For`.
+
+**Sign-in** (Home Assistant's own OAuth 2 login; no client to register, no token to copy).
+1. `POST /api/homeassistant/start` returns `<address>/auth/authorize` with `response_type=code`,
+   `client_id=http://<tv-ip>:8770/`, `redirect_uri=http://<tv-ip>:8770/oauth/homeassistant`,
+   `state` and an S256 PKCE challenge. Home Assistant accepts the return address because it has the
+   client id's scheme, host and port. The nonce is single use and lasts 10 minutes.
+2. The owner signs in on Home Assistant's page (two-factor included) as the TV's own user.
+3. The helper exchanges the code at `<address>/auth/token`, then asks the websocket API once
+   (`auth/current_user`) who signed in. An administrator is refused: the new sign-in is revoked,
+   nothing is saved, and the message says to use a separate non-administrator user. If the answer
+   cannot be had, sign-in fails too. An earlier sign-in is replaced only on success.
+4. It stores the tokens and the exact `clientId` used (refreshes must repeat it even if the TV's
+   address has changed since) and sets `homeAssistant.tile` to `true`.
+Access tokens last 30 minutes and are renewed with one shared request; Home Assistant drops a
+refresh token unused for 90 days.
+
+**Rejected sign-in.** Home Assistant can ban an address after a few failed logins, so nothing is
+retried blindly. A 401 on a call allows one renewal and one repeat. If the renewal is refused, or
+the repeat is a 401 again, or any call gets a 403, the helper stops contacting Home Assistant until
+the owner signs in again. The refusal is kept in `secrets.json`
+(`homeAssistant.refused`), so a restart does not try again.
+
+**`GET /api/local/homeassistant`**: `{ "connected": false }` when not signed in, else
+`{ "connected": true, "at": <ms>, "devices": [ { "id", "name", "room", "kind": "light" | "switch",
+"state": "on" | "off" | "unavailable" | "unknown" | "missing", "dimmable": bool,
+"brightness": 1-100 | null } ] }` in the saved order. `brightness` is null when off or not dimmable.
+`missing`: Home Assistant no longer has it. Cached ≤1 s, one shared read, no background polling. Up
+to 8 devices are read one by one (at most 4 at once), more with a single `/api/states`. 5 s timeout.
+
+**`POST /api/local/homeassistant`**: `{ "id", "do": "on" | "off" }` or
+`{ "id", "do": "brightness", "percent": 1-100 }`. An id outside `homeAssistant.devices` → 403; a
+bad command, or brightness for a switch → 400; an unavailable or missing device → 409. There is no
+toggle: the app sends the state it wants, so a repeat is harmless. Commands for one device run one
+at a time, in order. Success empties the read cache.
+A timeout does not prove failure (Home Assistant carries on), so the app re-reads the state.
+
+Errors are `{ "error" }` in plain English: 409 sign in again; 502 Home Assistant did not answer.
+
+`connected` (in `/api/local/state` and `/api/status`) gains `"homeAssistant": bool`, `stored` gains
+`"homeAssistant": bool`, and `/api/status` gains `"homeAssistant": { "lastError" }`.
+
+Home Assistant cannot limit a user to some devices: a stolen sign-in could control all of them. The
+allowlist here protects against mistakes, not against someone with root on the TV.
+
+### Devices panel (`app/devices.js`, `app/devices.css`)
+
+A panel on the right of the screen, and in dark mode also the menu. The module builds its own DOM
+under `#devices`, which it creates; it owns its timers and polling, never changes `body` classes,
+and leaves dark mode itself to `app.js`.
+
+- `Devices.open({ "night": bool, "configured": bool, "onClose": fn(reason), "onExitNight": fn })`.
+  `configured` is `homeAssistant.tile`. `night` uses a dim amber-red palette on black (no bright
+  surface or focus ring), adds an `Exit dark mode` row at the end, and selects **nothing** at first,
+  nor when the first list arrives if only that row had been there to select.
+  By day the first device is selected. Night without `configured` shows only `Exit dark mode`.
+- `Devices.close(reason)` (`"app"` when app.js closes it), `Devices.isOpen()`,
+  `Devices.key(keyCode, repeat)`, `Devices.demo` (`?devices=demo`: invented devices, no helper).
+  `onClose` runs once per opening with `"back"`, `"timeout"` or `"app"`. `Exit dark mode` closes
+  the panel and calls only `onExitNight`.
+- Keys: up/down move (room headings are skipped; from no selection either key selects the first
+  row), OK switches on/off, left/right dim by 10% between 10% and 100% (right on an off dimmable
+  light turns it on at 10%; nothing on others), Back (461), Esc and Backspace close, the rest do
+  nothing. Repeats count for the arrows only. With nothing selected OK and left/right do nothing.
+  Rows also work with the pointer: hover selects, click acts.
+- It closes by itself after 60 s without a key or click (night: 20 s).
+- The new state shows at once; "…" after 400 ms without an answer. Dimming sends only the last value,
+  300 ms after the last press. Reads never overwrite a device whose command is unanswered or was
+  answered under 1.5 s ago. A refused command returns to the last confirmed state and says so on
+  the row. After a command it re-reads at about 1 s and 3 s; otherwise it reads every 3 s while open.
+- Unavailable and missing devices are grey and do nothing. If reads fail, the last list stays,
+  greyed, under the error.
+
 ## Data feed
 
 - `feed.url` is any HTTPS URL, or `github:<owner>/<repo>/<path>[@ref]`, which the service turns into
@@ -381,8 +476,17 @@ never leaves the helper; the lines go only to the dashboard on the same TV.
   idle view in a very dark, low-contrast amber-red palette (body class `night`) and call
   `POST /api/local/night {"on": true}`. Going idle during night hours (`night`) enters it too, and
   plain idle turns into it when night hours start. It ignores pointer movement and the app returning
-  to the front; a key press ends it, and so does the next night end (the morning brief start) after
-  it began. Ending it calls `{"on": false}`; so does every app start that is not in night mode.
+  to the front. No key ends it: any key press or click only opens the dark menu (the Devices panel
+  with `night: true`), and its `Exit dark mode` row ends night mode and shows the dashboard. The
+  menu closing any other way returns to the dark clock. The next night end (the morning brief start)
+  after it began also ends it, closing the menu first. Music starting on this TV does not end it or
+  open the Music view. It survives the app being restarted (for example after Home): `localStorage`
+  key `teledash.night` holds its end time, and a start before then goes straight back to it, unless
+  launched with `brief` or `music`. A repeated (held) key never opens the menu. Ending it calls `{"on": false}` (either call is repeated until the helper confirms it); so does every app start that is not in night mode.
+- Devices: the `Devices` tile (when `homeAssistant.tile`) or the number key 5 (53, 101) opens the
+  Devices panel over the dashboard; from standby or the brief, 5 wakes the screen and opens it. 5
+  does nothing in Music or Setup, or while the tile is off. While the panel is open it gets every
+  key; it is closed before standby, and when the app goes to the background.
 - Morning brief by hand: the `Morning brief` tile, the green key (404) or launch parameter
   `{"brief": true}` show the brief at any
   hour (ending night mode). It stays for 15 minutes or until a key press, then normal standby.

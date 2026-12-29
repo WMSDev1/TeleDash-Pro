@@ -10,6 +10,8 @@
   var pick = [];           // working copy of the picked tiles
   var pinned = [];         // working copy of pinned ids
   var dates = [];          // working copy of countdown dates
+  var devices = [];        // working copy of the chosen Home Assistant devices
+  var haList = null;       // every light and switch Home Assistant has, once read
 
   function $(id) { return document.getElementById(id); }
 
@@ -103,6 +105,8 @@
     $("spotify-state").textContent = st.spotifySignedIn ? "Signed in to Spotify." :
       st.spotifyClient ? "Tap Sign in with Spotify." : "Add your Spotify client ID first.";
     $("spotify-signin").disabled = !st.spotifyClient;
+    $("ha-state").textContent = st.homeAssistant ? "Signed in to Home Assistant." : "Not signed in to Home Assistant.";
+    $("ha-signed").hidden = !st.homeAssistant;
     $("token-state").textContent = st.feedToken ? "A token is saved." : "No token saved.";
     var u = ST.update;
     $("update-state").textContent = "This TV runs version " + u.current +
@@ -262,6 +266,110 @@
       else say("music", ST.spotify.lastError || "Spotify sign-in did not complete. Try again.", false);
       $("music").scrollIntoView();
     }
+  }
+
+  // ---------------- Home Assistant ----------------
+
+  function renderDevices() {
+    var chosen = devices.map(function (d) { return d.id; });
+    if (haList) {
+      var box = $("ha-pick");
+      box.textContent = haList.length ? "" : "Home Assistant has no lights or switches that the TV's user can see.";
+      haList.forEach(function (h) {
+        var l = el("label"), cb = el("input", { type: "checkbox", value: h.id });
+        cb.checked = chosen.indexOf(h.id) >= 0;
+        cb.addEventListener("change", function () {
+          if (cb.checked && devices.length >= 40) { cb.checked = false; return say("homeassistant", "The TV shows at most 40 devices.", false); }
+          if (cb.checked) devices.push({ id: h.id, name: h.name.slice(0, 40).trim(), room: "" });
+          else devices = devices.filter(function (d) { return d.id !== h.id; });
+          renderChosen();
+          say("homeassistant", "Tap Save devices to keep the change.", true);
+        });
+        l.appendChild(cb);
+        l.appendChild(document.createTextNode(h.name + " (" + h.kind + (h.state === "unavailable" ? ", not available now" : "") + ")"));
+        box.appendChild(l);
+      });
+    }
+    renderChosen();
+  }
+
+  function renderChosen() {
+    var list = $("ha-list");
+    list.textContent = "";
+    $("ha-chosen").hidden = !devices.length;
+    devices.forEach(function (d, i) {
+      var li = el("li", { "class": "device" });
+      var gone = haList && !haList.some(function (h) { return h.id === d.id; });
+      li.appendChild(el("span", { "class": "id" }, d.id + (gone ? " (no longer in Home Assistant)" : "")));
+      function move(by) { devices.splice(i + by, 0, devices.splice(i, 1)[0]); renderChosen(); }
+      var up = el("button", { type: "button", "class": "small", "aria-label": "Move " + d.name + " up" }, "↑");
+      up.disabled = i === 0;
+      up.addEventListener("click", function () { move(-1); });
+      var down = el("button", { type: "button", "class": "small", "aria-label": "Move " + d.name + " down" }, "↓");
+      down.disabled = i === devices.length - 1;
+      down.addEventListener("click", function () { move(1); });
+      var rm = el("button", { type: "button", "class": "small danger", "aria-label": "Remove " + d.name }, "✕");
+      rm.addEventListener("click", function () { devices.splice(i, 1); renderDevices(); });
+      li.appendChild(up); li.appendChild(down); li.appendChild(rm);
+      [["name", "Name"], ["room", "Room (optional)"]].forEach(function (f) {
+        var input = el("input", { maxlength: "40", placeholder: f[1], "aria-label": f[1] + " for " + d.id });
+        input.value = d[f[0]];
+        input.addEventListener("input", function () { d[f[0]] = input.value; });
+        li.appendChild(input);
+      });
+      list.appendChild(li);
+    });
+  }
+
+  function showHomeAssistant() {
+    $("ha-tile").checked = S.homeAssistant.tile;
+    devices = S.homeAssistant.devices.map(function (d) { return Object.assign({}, d); });
+    renderDevices();
+  }
+
+  function initHomeAssistant() {
+    showHomeAssistant();
+    if (ST.stored.homeAssistant) {
+      $("ha-pick").textContent = "Asking Home Assistant for its lights and switches…";
+      api("GET", "/api/homeassistant/devices").then(function (list) { haList = list; renderDevices(); }, function (e) {
+        $("ha-pick").textContent = "The list could not be read.";
+        say("homeassistant", e.message, false);
+      });
+    }
+    $("ha-signin").addEventListener("click", function () {
+      var address = $("ha-address").value.trim();
+      if (!address) return say("homeassistant", "Type Home Assistant's address first.", false);
+      say("homeassistant", "Opening Home Assistant…", true);
+      api("POST", "/api/homeassistant/start", { address: address }).then(function (r) { location.href = r.authUrl; })
+        .catch(function (e) { say("homeassistant", e.message, false); });
+    });
+    $("ha-save").addEventListener("click", function () {
+      var nameless = devices.filter(function (d) { return !d.name.trim(); })[0];
+      if (nameless) return say("homeassistant", "Give " + nameless.id + " a name.", false);
+      saveSettings("homeassistant", { homeAssistant: { tile: $("ha-tile").checked, devices: devices } }).then(showHomeAssistant, function () {});
+    });
+    $("ha-remove").addEventListener("click", function () {
+      if (!confirm("Disconnect Home Assistant from the TV? Your chosen devices are kept.")) return;
+      var revoked;
+      api("DELETE", "/api/secrets/homeAssistant").then(function (r) {
+        revoked = r.revoked;
+        return api("GET", "/api/settings");
+      }).then(function (s) {
+        S = s; haList = null;
+        $("ha-pick").textContent = "";
+        showHomeAssistant();
+        if (revoked) say("homeassistant", "Home Assistant was disconnected.", true);
+        else say("homeassistant", "The TV forgot its sign-in, but Home Assistant did not confirm. To be sure, delete the TV's user in Home Assistant.", false);
+        return refreshStatus();
+      }).catch(function (e) { say("homeassistant", e.message, false); });
+    });
+
+    // Back from Home Assistant's sign-in page (sign-in also turned the tile on).
+    var m = /[?&]homeassistant=(ok|error)/.exec(location.search);
+    if (m) history.replaceState(null, "", "/setup");
+    if (m && m[1] === "ok") say("homeassistant", "Signed in to Home Assistant. Now tick the devices to have on the TV.", true);
+    else if (m || ST.homeAssistant.lastError) say("homeassistant", ST.homeAssistant.lastError || "Home Assistant sign-in did not complete. Try again.", false);
+    if (m) $("homeassistant").scrollIntoView();
   }
 
   // ---------------- weather ----------------
@@ -548,7 +656,7 @@
     S = r[0]; ST = r[1];
     $("main").hidden = false;
     renderStatus();
-    initCalendar(); initMusic(); initWeather(); initTiles(); initFeed(); initMorning(); initCountdowns(); initRest();
+    initCalendar(); initMusic(); initHomeAssistant(); initWeather(); initTiles(); initFeed(); initMorning(); initCountdowns(); initRest();
   }).catch(function (e) {
     if (!$("banner").hidden) return;
     $("banner").textContent = e.message;

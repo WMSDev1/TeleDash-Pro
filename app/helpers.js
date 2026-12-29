@@ -107,6 +107,7 @@ var Helpers = (function () {
 
   var HDMI1 = { id: "com.webos.app.hdmi1", title: "HDMI 1", color: "#3d4450" };
   var MUSIC = { id: "teledash.music", title: "Music", color: "#1c5a3a", music: true };
+  var DEVICES = { id: "teledash.devices", title: "Devices", color: "#4a3a1c", devices: true };
   var SETUP = { id: "teledash.setup", title: "Set up", color: "#2b3442", setup: true };
   var BRIEF = { id: "teledash.brief", title: "Morning brief", color: "#24456b", brief: true };
   var NIGHT = { id: "teledash.night", title: "Night", color: "#2a1a16", night: true };
@@ -115,7 +116,8 @@ var Helpers = (function () {
   // Tiles in order. apps null (automatic): the TV's own apps, then HDMI 1, Set up, Morning brief,
   // Night, All apps. apps a list (chosen on the setup page): that list in its order, HDMI 1 only if
   // it is listed, and always Set up, Morning brief and Night just before All apps (All apps added
-  // at the end if missing). showMusic (settings.music.tile) adds the Music tile just before Set up.
+  // at the end if missing). showMusic (settings.music.tile) and showDevices (settings.homeAssistant.tile)
+  // add the Music tile and then the Devices tile just before Set up.
   function fixedTile(f, o) {
     var t = { id: f.id, title: (o && o.title) || f.title, color: (o && o.color) || f.color };
     if (f.setup) t.setup = true;
@@ -123,12 +125,14 @@ var Helpers = (function () {
     if (f.night) t.night = true;
     if (f.brief) t.brief = true;
     if (f.music) t.music = true;
+    if (f.devices) t.devices = true;
     return t;
   }
-  function tiles(configApps, tvList, showMusic) {
-    var list = baseTiles(configApps, tvList);
-    if (!showMusic) return list;
-    for (var i = 0; i < list.length; i++) if (list[i].id === SETUP.id) { list.splice(i, 0, fixedTile(MUSIC)); break; }
+  function tiles(configApps, tvList, showMusic, showDevices) {
+    var list = baseTiles(configApps, tvList), i = 0;
+    while (list[i].id !== SETUP.id) i++;                       // baseTiles always includes Set up
+    if (showDevices) list.splice(i, 0, fixedTile(DEVICES));
+    if (showMusic) list.splice(i, 0, fixedTile(MUSIC));
     return list;
   }
   function baseTiles(configApps, tvList) {
@@ -140,7 +144,7 @@ var Helpers = (function () {
     }
     var hasAll = false;
     configApps.forEach(function (a) {
-      if (!a || !a.id || a.id === SETUP.id || a.id === BRIEF.id || a.id === NIGHT.id || a.id === MUSIC.id) return;
+      if (!a || !a.id || a.id === SETUP.id || a.id === BRIEF.id || a.id === NIGHT.id || a.id === MUSIC.id || a.id === DEVICES.id) return;
       if (a.id === HDMI1.id) { list.push(fixedTile(HDMI1, a)); return; }
       if (a.id === ALL.id) { list.push(fixedTile(SETUP), fixedTile(BRIEF), fixedTile(NIGHT), fixedTile(ALL, a)); hasAll = true; return; }
       var t = tileFor(a.id, a.title, a.color, byId[a.id]);
@@ -152,7 +156,7 @@ var Helpers = (function () {
   }
   // Ids that keep their place when the tiles are re-sorted by use.
   function pinnedIds(configApps, pinned) {
-    var p = (pinned || []).concat([MUSIC.id, SETUP.id, BRIEF.id, NIGHT.id, ALL.id]);
+    var p = (pinned || []).concat([MUSIC.id, DEVICES.id, SETUP.id, BRIEF.id, NIGHT.id, ALL.id]);
     return configApps instanceof Array ? p : p.concat([HDMI1.id]);
   }
 
@@ -199,8 +203,49 @@ var Helpers = (function () {
     return d;
   }
 
-  return { merge: merge, inNight: inNight, nextNightEnd: nextNightEnd, parseIso: parseIso, iconUrl: iconUrl, textColor: textColor, googleEvents: googleEvents, fmt: fmt, tvApps: tvApps,
-    tiles: tiles, pinnedIds: pinnedIds, installAction: installAction, inMorning: inMorning, FIXED: FIXED, MUSIC_ID: MUSIC.id,
+  // A start of the app while night mode was on goes back to it (localStorage teledash.night holds
+  // when it ends). Returns that end time, or 0 for an ordinary start: nothing saved, already over,
+  // launched into the brief or the music, or a value no night could have left (over 25 hours away).
+  function resumeNight(saved, now, params) {
+    if (params && (params.brief || params.music)) return 0;
+    if (typeof saved !== "number" || !(saved > now) || saved - now > 25 * 3600000) return 0;
+    return saved;
+  }
+
+  // What a button press does, given what is on screen. s: { night, panel, overlay, music, standby }
+  // (standby: the idle view or the brief), { devicesTile, musicTile }, and held: the press still
+  // being held down has already opened the dark menu or woken the screen, and that is all it may do.
+  //   "none"     swallow it                      "menu"  open the dark menu
+  //   "panel", "overlay", "music"                that view gets the key
+  //   "wake", "wakeDevices"                      leave standby (and open the Devices panel)
+  //   "left" "right" "up" "down" "launch" "openSetup" "night" "brief" "openMusic" "openDevices"
+  //   "pass"     not ours: leave it to the TV
+  // In night mode the answer is only ever "menu", "panel" or, for a held key, "none".
+  function keyAction(s, k, repeat) {
+    var five = k === 53 || k === 101;
+    if (repeat && s.held) return "none";
+    if (s.panel) return "panel";
+    if (s.night) return repeat ? "none" : "menu";
+    if (repeat && k === 13) return "none";                     // a held OK is one press, everywhere
+    if (s.overlay) return "overlay";
+    if (s.music) return "music";
+    if (s.standby) return repeat ? "none" : five && s.devicesTile ? "wakeDevices" : "wake";
+    if (k === 37) return "left";
+    if (k === 38) return "up";
+    if (k === 39) return "right";
+    if (k === 40) return "down";
+    if (repeat) return "none";                                 // only the arrows repeat
+    if (k === 13) return "launch";
+    if (k === 48 || k === 96 || k === 406) return "openSetup"; // 0 or the blue key
+    if (k === 403) return "night";                             // red key
+    if (k === 404) return "brief";                             // green key
+    if (k === 405 && s.musicTile) return "openMusic";          // yellow key
+    if (five && s.devicesTile) return "openDevices";
+    return "pass";
+  }
+
+  return { merge: merge, resumeNight: resumeNight, keyAction: keyAction, inNight: inNight, nextNightEnd: nextNightEnd, parseIso: parseIso, iconUrl: iconUrl, textColor: textColor, googleEvents: googleEvents, fmt: fmt, tvApps: tvApps,
+    tiles: tiles, pinnedIds: pinnedIds, installAction: installAction, inMorning: inMorning, FIXED: FIXED, MUSIC_ID: MUSIC.id, DEVICES_ID: DEVICES.id,
     TV_DATA: TV_DATA, APP_ID: APP_ID };
 })();
 if (typeof module !== "undefined") module.exports = Helpers;

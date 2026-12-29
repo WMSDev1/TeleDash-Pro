@@ -1,13 +1,14 @@
 "use strict";
 // secrets.json (mode 600): the iCal link, Google keys and tokens, the Spotify client and tokens,
-// and the feed token.
+// the Home Assistant address and tokens, and the feed token.
 // Write-only from the setup page: nothing in here is ever returned to a client or logged.
 var URL = require("url").URL;
 var store = require("./store");
 var util = require("./util");
 
 var FILE = "secrets.json";
-var NAMES = ["icalUrl", "google", "spotify", "feedToken"];
+var NAMES = ["icalUrl", "google", "spotify", "feedToken"];      // what the setup page can save
+var REMOVABLE = NAMES.concat("homeAssistant");                  // written by its sign-in only
 
 function load() {
   var s = store.readJson(FILE, null);
@@ -98,9 +99,10 @@ function mergeInto(name, fields) {
 }
 function saveGoogle(fields) { mergeInto("google", fields); }
 function saveSpotify(fields) { mergeInto("spotify", fields); }
+function saveHomeAssistant(fields) { mergeInto("homeAssistant", fields); }
 
 function remove(name) {
-  if (NAMES.indexOf(name) < 0) throw util.httpError(404, "There is no secret called " + name + ".");
+  if (REMOVABLE.indexOf(name) < 0) throw util.httpError(404, "There is no secret called " + name + ".");
   var s = load();
   delete s[name];
   if (name === "feedToken") delete s.feedTokenOrigin;
@@ -109,18 +111,20 @@ function remove(name) {
 
 // What is stored, as booleans only.
 function stored() {
-  var s = load(), g = s.google || {}, sp = s.spotify || {};
+  var s = load(), g = s.google || {}, sp = s.spotify || {}, ha = s.homeAssistant || {};
   return {
     icalUrl: !!s.icalUrl,
     googleClient: !!(g.clientId && g.clientSecret),
     googleSignedIn: !!g.refreshToken,
     spotifyClient: !!sp.clientId,
     spotifySignedIn: !!sp.refreshToken,
-    feedToken: !!s.feedToken
+    feedToken: !!s.feedToken,
+    homeAssistant: !!ha.refreshToken
   };
 }
 
 module.exports = {
   load: load, save: save, feedUrlChanged: feedUrlChanged, saveGoogle: saveGoogle, saveSpotify: saveSpotify,
+  saveHomeAssistant: saveHomeAssistant,
   remove: remove, stored: stored
 };

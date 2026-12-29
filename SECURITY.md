@@ -61,7 +61,7 @@ What this does **not** protect against:
 ### Where secrets live
 
 - Keys and addresses you enter (iCal address, Google client id and secret, Google sign-in
-  tokens, data-feed key) are stored on the TV in `/home/root/teledash/secrets.json`, mode `600`,
+  tokens, data-feed key, Home Assistant's address and sign-in tokens) are stored on the TV in `/home/root/teledash/secrets.json`, mode `600`,
   inside a folder with mode `700`: readable only by root.
 - They are **never sent to any client** (not to the dashboard, not back to your phone) and never
   written to logs. To change one you enter a new value; to remove one you delete it.
@@ -89,6 +89,24 @@ What this does **not** protect against:
 - The **iCal secret address** alternative is weaker: anyone who has that address can read your
   whole calendar, with no expiry, until you reset it. See
   [docs/GOOGLE-CALENDAR.md](docs/GOOGLE-CALENDAR.md#the-ical-alternative).
+
+### Home Assistant
+
+- Sign-in happens on Home Assistant's own page; TeleDash Pro never sees the password. The tokens it
+  gets, and Home Assistant's address, stay in `secrets.json`. The dashboard and your phone only see
+  device names and states.
+- **Administrators are refused.** Make a separate Home Assistant user for the TV with Administrator
+  off and Local access only on.
+- The helper reads and controls **only the devices on the list you chose** on the setup page, and
+  only lights and switches. That protects against mistakes and bugs. It does not limit the sign-in
+  itself: Home Assistant cannot restrict a user to some devices, so **a stolen sign-in could control
+  everything an ordinary user can**, locks and garage doors included.
+- The connection is plain `http://` inside your home network, so someone who can watch that traffic
+  could steal the sign-in. The helper talks only to a private address and follows no redirects.
+- After a refused sign-in the helper stops contacting Home Assistant until you sign in again:
+  Home Assistant can ban an address after several failed logins.
+- To cancel: **Disconnect Home Assistant** on the setup page, or delete the TV's user in Home
+  Assistant. More: [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md).
 
 ### GitHub key for the data feed
 
@@ -119,7 +137,8 @@ the key was saved; changing the feed address to another site deletes the key. St
 
 Only requests to services you have turned on: weather and air quality (Open-Meteo), US weather
 warnings (National Weather Service), market quotes, your calendar provider, your data-feed
-address, and, for update checks, the project's GitHub Pages site. Each of these sees your home's
+address, and, for update checks, the project's GitHub Pages site. (Home Assistant, if you connect
+it, is reached inside your home network.) Each of these sees your home's
 internet address. App usage is logged on the TV only and never sent anywhere. There is no
 analytics or telemetry.
 

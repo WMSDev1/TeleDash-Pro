@@ -83,7 +83,7 @@
   body.night #iclock { font-weight: 100; }
   body.night #idate, body.night #iwx { color: #22100a; }
   body.night #icount, body.night #inet { display: none; }
-  body.night #ialert { color: #2e1410; }
+  body.night #idle #ialert, body.night #idle #ialert.severe { color: #2e1410; }   /* #idle: must outrank standby's alert colours */
   #status { position: absolute; left: 100px; bottom: 14px; font-size: 24px; color: #7d8794; }
 
   /* Countdown line under the date; air quality and weather warnings under the weather. */
@@ -293,6 +293,7 @@
   #music.retro #mlibfoot { margin-top: 8px; padding: 6px 12px; font-size: 22px; color: #000;
     border: 2px solid; border-color: #808080 #fff #fff #808080; }
 </style>
+  <link rel="stylesheet" href="devices.css">
 </head>
 <body>
   <canvas id="bg" width="1920" height="1080"></canvas>
@@ -349,6 +350,7 @@
   <script src="viz.js"></script>
   <script src="player.js"></script>
   <script src="music.js"></script>
+  <script src="devices.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

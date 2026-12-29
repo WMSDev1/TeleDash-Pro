@@ -25,6 +25,8 @@ assert.strictEqual(rules("a.js", j(["calendar/ical/abc", "%40", "group.example/p
 assert.strictEqual(rules("a.js", j(["gh", "p_", "a".repeat(36)])).length, 1);
 assert.strictEqual(rules("a.js", j(["github", "_pat_", "A".repeat(30)])).length, 1);
 assert.strictEqual(rules("a.js", j(["GOCSPX", "-", "abcdefghijkl"])).length, 1);
+assert.strictEqual(rules("a.js", j(["ey", "JhbGciOiJIUzI1NiJ9", ".ey", "JpZCI6ImV4YW1wbGUifQ", ".c2lnbmF0dXJl"])).length, 1);
+assert.deepStrictEqual(rules("a.js", "eyJ, eyJab.eyJcd and keyJournal.eyJournal"), []);
 assert.strictEqual(rules("a.pem", j(["-----BEGIN ", "OPENSSH PRIVATE KEY-----"])).length, 1);
 
 // Coordinates: only in config/defaults files.

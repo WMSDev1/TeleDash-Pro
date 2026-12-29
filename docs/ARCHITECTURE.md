@@ -26,6 +26,8 @@ as `system/`, plus `project.json`.
 | Phone | Setup server | `http://<TV address>:8770/s/<code>`, then `/setup` and `/api/*` with a session cookie |
 | Google (via the phone) | Return page | `https://<owner>.github.io/teledash-pro/oauth/` |
 | Setup server | Internet | Google Calendar API, your iCal address, your data feed, the release manifest |
+| Setup server | Home Assistant (optional) | `http://<private address>:8123`: its REST API, and its WebSocket API once at sign-in |
+| Home Assistant (via the phone) | Setup server | `http://<TV address>:8770/oauth/homeassistant` (sign-in return, no Pages site involved) |
 | Dashboard | Internet | Weather, air quality, weather warnings, market quotes |
 | Dashboard | TV system | `luna://` services: app list, launching apps, and Homebrew Channel's root `exec` service (install helper, LG mode flag) |
 
@@ -89,6 +91,10 @@ Google sign-in, which needs a public address for Google to return to:
   web inspector, which is open on TVs with developer mode on. On a TV without it, Music still
   works as a remote control for other devices. The helper also measures the TV's sound (from the
   mixer's own copy, never a microphone) so the visualizers move with the music.
+- **Home Assistant only through the helper.** The dashboard asks for "the chosen devices" and sends
+  "on", "off" or a brightness; it never sees Home Assistant's address or tokens. The helper checks
+  every request against the list from the setup page. Kinds of device are entries in one table in
+  `service/lib/homeassistant.js`. The panel polls while it is open; there is no standing connection.
 - **Setup from a phone, not the remote.** Typing keys with a TV remote is slow and error-prone,
   so the TV shows a QR code with a one-time code that opens the setup page on the phone.
 - **No Google device flow.** Google's sign-in for TVs and other limited-input devices does not

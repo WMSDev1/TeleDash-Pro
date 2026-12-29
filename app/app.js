@@ -63,7 +63,7 @@
     // Always two tight rows of small tiles at the top, so the weather and calendar panels keep
     // their place: more apps add columns (up to 14); anything past 28 tiles is left to All apps.
     cols = Math.max(1, Math.min(14, Math.max(+CONFIG.columns || 6, Math.ceil(list.length / 2))));
-    var nFixed = Helpers.FIXED.length + (musicTile() ? 1 : 0);   // keep HDMI 1 / Music / Set up / Night / All apps
+    var nFixed = Helpers.FIXED.length + (musicTile() ? 1 : 0) + (devicesTile() ? 1 : 0);   // keep HDMI 1 / Music / Devices / Set up / Night / All apps
     if (list.length > 2 * cols) apps = list.slice(0, 2 * cols - nFixed).concat(list.slice(-nFixed));
     var h = TILE_H, gap = 12, inner = 0;
     if (HAS_GRID) {
@@ -106,8 +106,9 @@
   // Tile order: re-sorted once a day by time in use (usage.js), remembered for the rest of the day.
   var ORDER_KEY = "teledash.order";
   function musicTile() { return Music.demo || !!(CONFIG.music && CONFIG.music.tile); }
+  function devicesTile() { return Devices.demo || !!(CONFIG.homeAssistant && CONFIG.homeAssistant.tile); }
   function tileList() {
-    var list = Helpers.tiles(CONFIG.apps, tvList, musicTile()), saved = store(ORDER_KEY);
+    var list = Helpers.tiles(CONFIG.apps, tvList, musicTile(), devicesTile()), saved = store(ORDER_KEY);
     if (CONFIG.tileOrder === "daily" && saved && saved.mins)
       list = Usage.order(list, saved.mins, Helpers.pinnedIds(CONFIG.apps, CONFIG.pinned));
     return list;
@@ -155,6 +156,7 @@
     if (a.night) { goNight(); return; }
     if (a.brief) { goBrief(); return; }
     if (a.music) { openMusic(); return; }
+    if (a.devices) { openDevices(); return; }
     if (!window.WebOSServiceBridge && !window.PalmServiceBridge) { say("Not running on the TV — would launch " + a.id); return; }
     // Exit tile ("All apps"): tell the kiosk script to let the LG home screen stay, by writing the
     // LG-mode flag as root. The script deletes it as soon as any other app comes to the front.
@@ -176,18 +178,37 @@
   // Night mode: the idle view in a very dark, low-contrast palette, with the TV's picture dimmed
   // (the helper saves the owner's picture settings and puts them back when night mode ends).
   // Chosen by hand (Night tile, red button, launch parameter night), or automatic when the screen
-  // goes idle during night hours (settings.night). It ends at a real button press or when the
-  // morning brief starts; pointer movement and coming back to the front do not wake it.
-  var nightEndsAt = 0;
+  // goes idle during night hours (settings.night). Someone is asleep in front of it, so only four
+  // things end it, and they are the only callers of endNight(): "Exit dark mode" in the menu that any
+  // button or click opens (exitNight), the scheduled end (the minute timer), and the launch
+  // parameters brief (goBrief) and music (launchMusic). wake() and everything that opens a view do
+  // nothing while it is on. NIGHT_KEY remembers its end time, so a restarted app returns to it.
+  var NIGHT_KEY = "teledash.night", nightEndsAt = 0;
+  function forgetNight() { try { localStorage.removeItem(NIGHT_KEY); } catch (e) {} }
   function isNight() { return document.body.classList.contains("night"); }
   function nightHours(now) { return Helpers.inNight(CONFIG, now || new Date()); }
-  function goNight() {
+  // Asks the helper to dim the picture or put it back. If it did not manage to (not running yet, or
+  // restarting), it is asked again when it returns and every minute: never a dim picture by day.
+  var pictureOwed = false;
+  function picture(on) {
+    pictureOwed = false;
+    Settings.night(on, function (d) { if (!(d && typeof d.night === "boolean") && on === isNight()) pictureOwed = true; });
+  }
+  function settlePicture() { if (pictureOwed) picture(isNight()); }
+  function goNight(until) {                                    // until: when to end, for a restart; else the next morning
     clearTimeout(idleTimer);
-    nightEndsAt = +Helpers.nextNightEnd(CONFIG, new Date());
-    if (!isNight()) Settings.night(true);
+    if (!isNight()) {
+      nightEndsAt = until || +Helpers.nextNightEnd(CONFIG, new Date());
+      store(NIGHT_KEY, nightEndsAt);
+      picture(true);
+    }
     document.body.classList.remove("brief");
     document.body.classList.add("night");
     document.body.classList.add("idle");
+    // Nothing bright stays on top. After the night class, so that their closing does not wake the screen.
+    closePanel();
+    if (overlay) closeOverlay();
+    if (Music.isOpen()) Music.close();                         // the music itself keeps playing
     setWeatherBackgroundPaused(true);
     setTimeout(drift, 100);
   }
@@ -196,6 +217,7 @@
   // button press or for BRIEF_MS, then the screen goes to standby as usual (night mode at night).
   var BRIEF_MS = 15 * 60000, briefUntil = 0;
   function goBrief() {
+    closePanel();
     clearTimeout(idleTimer);
     endNight();
     briefUntil = Date.now() + BRIEF_MS;
@@ -204,6 +226,8 @@
     idleTimer = setTimeout(function () { briefUntil = 0; goIdle(); }, BRIEF_MS);
   }
   function showBrief() {
+    if (isNight()) return;
+    closePanel();
     document.body.classList.remove("idle"); document.body.classList.add("brief");
     setWeatherBackgroundPaused(false);
     renderBrief();
@@ -217,15 +241,25 @@
   function endNight() {
     if (!isNight()) return;
     document.body.classList.remove("night");
-    Settings.night(false);
+    forgetNight();
+    picture(false);
+  }
+  function exitNight() {                                       // "Exit dark mode": the dashboard
+    holdIdle = 0; ignoreClicks();
+    endNight();
+    wake();
+    if (askLater) { askLater = false; askConsent(); }
   }
   function goIdle() {
+    if (document.hidden) return;                               // another app is in front: never dim its picture; coming back restarts the countdown
     if (overlay) { idleTimer = setTimeout(goIdle, idleMs); return; }   // not while the setup screen is up
     if (Music.isOpen()) {
       if (Music.playing()) { idleTimer = setTimeout(goIdle, idleMs); return; }   // never while music plays in the Music view
       Music.close();                                           // paused and left alone: standby as usual
     }
     if (isNight()) return;
+    closePanel();
+    clearTimeout(idleTimer);                                   // closing a view restarts the countdown
     if (inMorning()) { showBrief(); return; }
     if (nightHours()) { goNight(); return; }
     document.body.classList.remove("brief");
@@ -233,27 +267,28 @@
     setWeatherBackgroundPaused(true);
     setTimeout(drift, 100);
   }
-  function wake() {                                            // returns true if it was idle or showing the brief
-    var was = isIdle() || isBrief();
-    endNight();
+  function wake() {                                            // shows the dashboard and restarts the idle countdown
+    if (isNight()) return;                                     // night mode has its own ways out
     briefUntil = 0;
-    if (was) { document.body.classList.remove("idle"); document.body.classList.remove("brief"); setWeatherBackgroundPaused(false); }
+    if (isIdle() || isBrief()) { document.body.classList.remove("idle"); document.body.classList.remove("brief"); setWeatherBackgroundPaused(false); }
     if (pendingGrid) { pendingGrid = false; buildGrid(tileList()); }
     clearTimeout(idleTimer);
     if (idleMs > 0) idleTimer = setTimeout(goIdle, idleMs);
-    return was;
   }
   setInterval(drift, 60000);
   // Each minute: end night mode in the morning, darken plain standby when night hours start,
   // brighten a dim screen into the brief when the morning window opens, dim the brief when it
   // closes, refresh the brief, and pick up a new day's tile order.
   setInterval(function () {
+    settlePicture();
     if (isNight()) {
       if (Date.now() < nightEndsAt) return;
+      closePanel();
       endNight();
       goIdle();                                                // the brief, or plain standby
     }
-    else if (isIdle() && !isBrief() && nightHours()) { goNight(); return; }
+    else if (document.hidden) return;                          // another app is in front
+    if (isIdle() && !isBrief() && nightHours()) { goNight(); return; }
     if (isIdle() && inMorning()) showBrief();
     else if (isBrief() && !inMorning() && Date.now() >= briefUntil) goIdle();
     else if (isBrief()) renderBrief();
@@ -261,6 +296,7 @@
   }, 60000);
   // A standby launch (launch parameter idle) ignores the visibility change and stray pointer
   // events that arrive just after launch; only a button press wakes it during that time.
+  // Night mode ignores them for as long as it lasts.
   var holdIdle = 0;
   function holding() { return Date.now() < holdIdle || isNight(); }
   document.addEventListener("mousemove", function () { if (!holding()) wake(); });
@@ -268,7 +304,7 @@
   // was just switched on), go straight to the brief. Catch up on anything that went stale meanwhile.
   var hiddenAt = null;
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (document.hidden) { hiddenAt = Date.now(); closePanel(); return; }
     var away = hiddenAt ? Date.now() - hiddenAt : 0;
     if (!holding()) wake();
     if (away > 30 * 60000 && inMorning() && !isNight()) showBrief();
@@ -276,33 +312,66 @@
     if (lastOk && new Date() - lastOk > REFRESH_MS) { weather(); calendar(); }
   });
 
+  // Buttons: Helpers.keyAction decides, from what is on screen, what a press does.
+  var held = false;                                            // the press still held down already woke the screen or opened the menu
   document.addEventListener("keydown", function (e) {
-    var k = e.keyCode;
-    holdIdle = 0;                                              // a real button press always counts
-    if (overlay) { e.preventDefault(); wake(); overlayKey(k); return; }
-    if (Music.isOpen()) { e.preventDefault(); wake(); Music.key(k); return; }   // wake(): restarts the idle countdown
-    if (wake()) { e.preventDefault(); return; }                // first press only wakes the screen
-    if (k >= 37 && k <= 40) moved = true;
-    if (k === 37 && focus % cols !== 0) setFocus(focus - 1);                 // left
-    else if (k === 39 && focus % cols !== cols - 1) setFocus(focus + 1);     // right
-    else if (k === 38) setFocus(focus - cols);                               // up
-    else if (k === 40) setFocus(Math.min(focus + cols, tiles.length - 1));   // down
-    else if (k === 13) launch(apps[focus]);                                  // OK
-    else if (k === 48 || k === 96 || k === 406) openSetup();                 // 0 or the blue key
-    else if (k === 403) goNight();                                            // red key: night mode
-    else if (k === 404) goBrief();                                            // green key: morning brief
-    else if (k === 405 && musicTile()) openMusic();                           // yellow key: music
-    else return;
-    e.preventDefault();
+    var k = e.keyCode, repeat = !!e.repeat;
+    if (!repeat) { held = false; holdIdle = 0; }               // a real button press always counts
+    var act = Helpers.keyAction({ night: isNight(), panel: Devices.isOpen(), overlay: !!overlay, music: Music.isOpen(),
+      standby: isIdle() || isBrief(), devicesTile: devicesTile(), musicTile: musicTile(), held: held }, k, repeat);
+    if (act !== "pass") e.preventDefault();
+    if (act === "none") return;
+    if (act === "menu") { held = true; openMenu(); return; }
+    wake();                                                    // restarts the idle countdown; does nothing in night mode
+    if (act === "panel") Devices.key(k, repeat);
+    else if (act === "overlay") overlayKey(k);
+    else if (act === "music") Music.key(k);
+    else if (act === "wake") held = true;                      // the first press only wakes the screen
+    else if (act === "wakeDevices") { held = true; openDevices(); }
+    else if (act === "launch") launch(apps[focus]);
+    else if (act === "openSetup") openSetup();
+    else if (act === "night") goNight();
+    else if (act === "brief") goBrief();
+    else if (act === "openMusic") openMusic();
+    else if (act === "openDevices") openDevices();
+    else if (act !== "pass") {
+      moved = true;
+      if (act === "left" && focus % cols !== 0) setFocus(focus - 1);
+      else if (act === "right" && focus % cols !== cols - 1) setFocus(focus + 1);
+      else if (act === "up") setFocus(focus - cols);
+      else if (act === "down") setFocus(Math.min(focus + cols, tiles.length - 1));
+    }
   });
+  // In night mode a click anywhere opens the menu too. Caught on the way down, before anything on
+  // the page sees it. If one press of the pointer arrives as both a button and a click, the click
+  // that follows must not land on whatever the button just brought up.
+  var clicksFrom = 0;
+  function ignoreClicks() { clicksFrom = Date.now() + 400; }
+  document.addEventListener("click", function (e) {
+    var early = Date.now() < clicksFrom;
+    if (!early && (!isNight() || Devices.isOpen())) return;
+    e.stopPropagation(); e.preventDefault();
+    if (!early) openMenu();
+  }, true);
+
+  // --- Devices panel (devices.js): over the dashboard, and in night mode the menu ---
+  function openPanel(night) {
+    Devices.open({ night: night, configured: devicesTile(), onExitNight: exitNight,
+      onClose: function () { wake(); } });                     // the idle countdown starts again; in night mode the dark clock stays
+  }
+  function openMenu() { ignoreClicks(); openPanel(true); }
+  function openDevices() { if (!overlay && !isNight() && !Music.isOpen()) openPanel(false); }
+  function closePanel() { if (Devices.isOpen()) Devices.close("app"); }
 
   // --- music view (music.js): Spotify full screen; the weather animation rests meanwhile ---
   function openMusic() {
-    if (overlay) return;
+    if (overlay || isNight()) return;
+    closePanel();
     setWeatherBackgroundPaused(true);
     Music.open();
   }
-  Music.init({ onClose: function () { setWeatherBackgroundPaused(false); wake(); } });
+  function launchMusic() { closePanel(); endNight(); wake(); openMusic(); }   // launch parameter music
+  Music.init({ onClose: function () { if (isNight()) return; setWeatherBackgroundPaused(false); wake(); } });
 
   // --- clock ---
   function tick() {
@@ -716,7 +785,7 @@
     else if (k === 13 && btns[btnFocus]) btns[btnFocus].act();
   }
 
-  function openSetup() { overlay = "setup"; pairing(); }
+  function openSetup() { if (isNight()) return; closePanel(); overlay = "setup"; pairing(); }
   function pairing() {
     clearTimeout(pairTimer);
     if (overlay !== "setup") return;
@@ -781,7 +850,10 @@
       });
     });
   }
+  var askLater = false;                                        // the question came up in night mode: ask when it is ended by hand
   function askConsent() {
+    if (isNight()) { askLater = true; return; }
+    closePanel();
     function notNow() { store(CONSENT_KEY, { until: Date.now() + 7 * 86400000 }); closeOverlay(); }
     overlay = "ask";
     showOverlay({ title: "Set up from your phone?",
@@ -814,7 +886,8 @@
   // --- settings: rebuild everything from CONFIG whenever the helper reports a change ---
   function applySettings() {
     setIdleMs();
-    buildGrid(tileList());
+    refreshGrid();
+    if (!devicesTile() && !isNight()) closePanel();            // signed out of Home Assistant; the dark menu stays, for its way out
     tick(); weather(); alerts(); air(); market(); calendar(); feed();
     startPlayer();                                             // Spotify may just have been signed in
     if (isBrief() && !inMorning() && Date.now() >= briefUntil) goIdle();
@@ -822,13 +895,14 @@
   }
   function onStatus(up) {
     setHint(up ? "" : "Setup helper not running");
-    if (up) { calendar(); feed(); dailyOrder(); startPlayer(); }
+    if (up) { settlePicture(); calendar(); feed(); dailyOrder(); startPlayer(); }
   }
   // This TV as a Spotify device (player.js): online whenever Spotify is signed in, so it can be
-  // chosen from a phone. Music that starts here opens the Music view, where it is shown.
+  // chosen from a phone. Music that starts here opens the Music view, where it is shown, except in
+  // night mode, where the screen stays dark.
   function startPlayer() {
     if (Music.demo || !(CONFIG.music && CONFIG.music.tile) || !Settings.serviceUp()) return;
-    Player.start({ onPlay: function () { if (!Music.isOpen() && !overlay) { wake(); openMusic(); } } });
+    Player.start({ onPlay: function () { if (!Music.isOpen() && !overlay && !isNight()) { wake(); openMusic(); } } });
   }
 
   setIdleMs();
@@ -847,12 +921,16 @@
   }
   // Launched with {"idle": true} (after an install at night, for instance): go straight to the
   // idle view instead of waiting for the idle timer. Works for a fresh launch and a relaunch.
-  function launchIdle(p) {
+  function parseParams(p) {
     if (typeof p === "string") { try { p = JSON.parse(p || "{}"); } catch (e) { p = {}; } }
-    if (p && p.brief) { setTimeout(goBrief, 300); return; }
-    if (p && p.music) { setTimeout(openMusic, 300); return; }
-    if (p && p.night) { holdIdle = Date.now() + 10000; [300, 1500, 4000].forEach(function (ms) { setTimeout(function () { if (!isNight()) goNight(); }, ms); }); return; }
-    if (!(p && p.idle)) return;
+    return p || {};
+  }
+  function launchIdle(p) {
+    p = parseParams(p);
+    if (p.brief) { setTimeout(goBrief, 300); return; }
+    if (p.music) { setTimeout(launchMusic, 300); return; }
+    if (p.night) { holdIdle = Date.now() + 10000; [300, 1500, 4000].forEach(function (ms) { setTimeout(function () { if (!isNight() && holding()) goNight(); }, ms); }); return; }
+    if (!p.idle) return;
     holdIdle = Date.now() + 10000;
     [300, 1500, 4000].forEach(function (ms) { setTimeout(function () { if (holding() && !isIdle()) goIdle(); }, ms); });
   }
@@ -862,12 +940,16 @@
   });
 
   Settings.start(applySettings, onStatus, readKey);
-  // A fresh start is never in night mode: undo a dimmed picture left behind (the TV was switched
-  // off at night). Sent after start so it waits for the key; a no-op when nothing was dimmed.
-  if (!isNight()) Settings.night(false);
+  // Restarted before night mode was due to end: straight back to it. Any other start undoes a dimmed
+  // picture left behind (the TV was switched off at night, or the app crashed); a no-op when nothing
+  // was dimmed. Both come after Settings.start so that the picture call waits for the helper's key.
+  var resume = Helpers.resumeNight(store(NIGHT_KEY), Date.now(), parseParams(window.PalmSystem && window.PalmSystem.launchParams));
+  if (resume) goNight(resume);
+  else { forgetNight(); picture(false); }
   helperCheck();
   if (/[?&]setup=demo/.test(location.search)) openSetup();
   if (Music.demo) openMusic();
+  if (Devices.demo) openDevices();
   // Previewing on a computer (no TV service bridge): shrink the 1920x1080 page to fit the window.
   if (!window.WebOSServiceBridge && !window.PalmServiceBridge) {
     var fit = function () {

@@ -95,7 +95,7 @@ t.test("secrets: validated, stored privately, reported only as booleans", functi
     secrets.save({ icalUrl: "webcal://calendar.example.com/example-secret-path/basic.ics", feedToken: "tok_example" });
     var raw = secrets.load();
     assert.strictEqual(raw.icalUrl, "https://calendar.example.com/example-secret-path/basic.ics");
-    assert.deepStrictEqual(secrets.stored(), { icalUrl: true, googleClient: false, googleSignedIn: false, spotifyClient: false, spotifySignedIn: false, feedToken: true });
+    assert.deepStrictEqual(secrets.stored(), { icalUrl: true, googleClient: false, googleSignedIn: false, spotifyClient: false, spotifySignedIn: false, feedToken: true, homeAssistant: false });
     assert.strictEqual(fs.statSync(path.join(process.env.TELEDASH_DATA, "secrets.json")).mode & 511, 384);
     secrets.remove("feedToken");
     assert.strictEqual(secrets.stored().feedToken, false);
