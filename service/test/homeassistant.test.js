@@ -149,7 +149,7 @@ t.test("address: completed, or refused without repeating it", function () {
   [["192.168.1.50", ADDRESS], ["  http://192.168.1.50 ", ADDRESS], ["HTTP://192.168.1.50:8123/", ADDRESS], ["192.168.1.50:80", "http://192.168.1.50:80"]]
     .forEach(function (c) { assert.strictEqual(ha._cleanAddress(c[0]), c[1]); });
   var bad = ["", "homeassistant.local", "http://homeassistant.local:8123", "https://192.168.1.50:8123", "8.8.8.8", "127.0.0.1", "169.254.1.1", "0.0.0.0", "192.168.1", "192.168.1.256",
-    "192.168.01.50", "192.168.1.50:0", "192.168.1.50:65536", "192.168.1.50:", "192.168.1.50/lovelace", "http://192.168.1.50:8123/?a", "http://user@192.168.1.50", "192.168.1.50#x",
+    "192.168." + "01.50", "192.168.1.50:0", "192.168.1.50:65536", "192.168.1.50:", "192.168.1.50/lovelace", "http://192.168.1.50:8123/?a", "http://user@192.168.1.50", "192.168.1.50#x",
     "192.168.1.50\r\nX: y", "ftp://192.168.1.50", "[::1]", "172.32.0.1", null, undefined, 5, {}, ["192.168.1.50"]];
   return bad.reduce(function (p, v) {
     // The whole message is fixed text, so what was typed cannot be in it.

@@ -13,8 +13,7 @@ at a plain `http://` address. Only lights and switches are supported so far.
 
 In Home Assistant, as an administrator:
 
-1. Open **Settings → People → Users** and choose **Add user**. (If you do not see **Users**, turn on
-   advanced mode in your own profile.)
+1. Open **Settings → People → Users** and choose **Add user**.
 2. Give it a name such as `TV` and a password of its own.
 3. Turn **Administrator** off and **Local access only** on.
 

@@ -103,8 +103,8 @@ What this does **not** protect against:
   everything an ordinary user can**, locks and garage doors included.
 - The connection is plain `http://` inside your home network, so someone who can watch that traffic
   could steal the sign-in. The helper talks only to a private address and follows no redirects.
-- After a refused sign-in the helper stops contacting Home Assistant until you sign in again, so it
-  cannot get your TV's address banned by retrying.
+- After a refused sign-in the helper stops contacting Home Assistant until you sign in again:
+  Home Assistant can ban an address after several failed logins.
 - To cancel: **Disconnect Home Assistant** on the setup page, or delete the TV's user in Home
   Assistant. More: [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md).
 
