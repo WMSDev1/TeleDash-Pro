@@ -1,1 +1,255 @@
-/* The Devices panel (devices.js; CONTRACT.md "Devices panel"). */
+/* The Devices panel (devices.js; CONTRACT.md "Devices panel").
+ * Chromium 53 safe: no CSS grid, no flex gap, no inset, no aspect-ratio, no min/max/clamp. */
+
+#devices {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 620px;
+  height: 1080px;
+  z-index: 7;
+  box-sizing: border-box;
+  padding: 44px 40px 32px;
+  background: rgba(12, 15, 20, 0.96);
+  border-left: 1px solid #262c36;
+  color: #f2f4f7;
+  font-family: "LG Smart UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+#devices.open {
+  display: flex;
+  flex-direction: column;
+}
+
+.dev-head {
+  flex: none;
+  font-size: 44px;
+  font-weight: 300;
+  line-height: 1.15;
+  margin-bottom: 18px;
+}
+
+.dev-banner {
+  display: none;
+  flex: none;
+  font-size: 26px;
+  line-height: 1.3;
+  color: #a9b1bd;
+  margin-bottom: 16px;
+}
+
+.dev-banner.show {
+  display: block;
+}
+
+.dev-banner.err {
+  color: #ffb300;
+}
+
+.dev-win {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.dev-list {
+  transition: transform 0.14s ease-out;
+}
+
+#devices.stale .dev-list {
+  opacity: 0.45;
+}
+
+.dev-heading {
+  font-size: 26px;
+  font-weight: 600;
+  color: #8b95a3;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin: 18px 0 8px;
+  padding: 0 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-heading:first-child {
+  margin-top: 0;
+}
+
+.dev-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 72px;
+  margin-bottom: 8px;
+  padding: 12px 18px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dev-row.focus {
+  border-color: #ffb300;
+  background: #232a35;
+}
+
+.dev-row.unavail {
+  opacity: 0.45;
+}
+
+.dev-main {
+  display: flex;
+  align-items: center;
+}
+
+.dev-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dev-val {
+  flex: none;
+  margin-left: 18px;
+  font-size: 28px;
+  font-weight: 600;
+  color: #a9b1bd;
+  white-space: nowrap;
+}
+
+.dev-row.on .dev-val {
+  color: #ffcf66;
+}
+
+.dev-row.unavail .dev-val {
+  color: #8b95a3;
+  font-weight: 400;
+}
+
+.dev-bar {
+  height: 5px;
+  margin-top: 10px;
+  border-radius: 3px;
+  background: #2a303a;
+  overflow: hidden;
+}
+
+.dev-fill {
+  height: 100%;
+  width: 0;
+  background: #ffb300;
+  transition: width 0.1s linear;
+}
+
+.dev-err {
+  margin-top: 8px;
+  font-size: 26px;
+  line-height: 1.25;
+  color: #ff6b6b;
+}
+
+.dev-exit {
+  margin-top: 20px;
+  border-top: 1px solid #262c36;
+  border-radius: 12px;
+}
+
+.dev-foot {
+  flex: none;
+  margin-top: 14px;
+  font-size: 26px;
+  color: #7d8794;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Night palette: pure black background, text no brighter than #7a3b22,
+ * selection shown by a slightly lighter amber text and a thin dim outline, never a bright fill. */
+#devices.night {
+  background: #000000;
+  border-left: 1px solid #241008;
+  color: #5c2b18;
+}
+
+#devices.night .dev-head {
+  color: #5c2b18;
+}
+
+#devices.night .dev-banner {
+  color: #4d2414;
+}
+
+#devices.night .dev-banner.err {
+  color: #7a3b22;
+}
+
+#devices.night .dev-heading {
+  color: #3f1d10;
+}
+
+#devices.night .dev-row {
+  background: #000000;
+  border: 2px solid transparent;
+  color: #5c2b18;
+}
+
+#devices.night .dev-row.focus {
+  background: #000000;
+  border: 2px solid #5c2b18;
+  color: #7a3b22;
+}
+
+#devices.night .dev-val {
+  color: #4a2213;
+}
+
+#devices.night .dev-row.on .dev-val {
+  color: #6e341c;
+}
+
+#devices.night .dev-row.focus .dev-val {
+  color: #7a3b22;
+}
+
+#devices.night .dev-row.unavail {
+  opacity: 0.55;
+  color: #36180d;
+}
+
+#devices.night .dev-row.unavail .dev-val {
+  color: #36180d;
+}
+
+#devices.night .dev-bar {
+  background: #1c0c06;
+}
+
+#devices.night .dev-fill {
+  background: #5c2b18;
+}
+
+#devices.night .dev-row.focus .dev-fill {
+  background: #7a3b22;
+}
+
+#devices.night .dev-err {
+  color: #7a3b22;
+}
+
+#devices.night .dev-exit {
+  border-top: 1px solid #241008;
+}
+
+#devices.night .dev-foot {
+  color: #3f1d10;
+}
