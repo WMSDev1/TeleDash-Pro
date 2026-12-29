@@ -102,7 +102,7 @@ t.test("local endpoints answer loopback with CORS", function () {
     assert.strictEqual(r.headers["access-control-allow-origin"], "*");
     assert.strictEqual(r.json.version, "1.2.3");
     assert.strictEqual(r.json.settings.rev, 0);
-    assert.deepStrictEqual(r.json.connected, { ical: false, google: false, spotify: false, feed: false });
+    assert.deepStrictEqual(r.json.connected, { ical: false, google: false, spotify: false, homeAssistant: false, feed: false });
     assert.deepStrictEqual(r.json.update, { current: "1.2.3", latest: null, available: false, auto: false });
     return req("OPTIONS", "/api/local/pair");
   }).then(function (r) {
@@ -298,7 +298,7 @@ t.test("secrets are write-only and never echoed", function () {
     rs.forEach(function (r) {
       assert.ok(r.text.indexOf(SECRET) < 0 && r.text.indexOf(TOKEN) < 0, "secret leaked in " + r.text.slice(0, 80));
     });
-    assert.deepStrictEqual(rs[1].json.stored, { icalUrl: true, googleClient: false, googleSignedIn: false, spotifyClient: false, spotifySignedIn: false, feedToken: true });
+    assert.deepStrictEqual(rs[1].json.stored, { icalUrl: true, googleClient: false, googleSignedIn: false, spotifyClient: false, spotifySignedIn: false, feedToken: true, homeAssistant: false });
     assert.strictEqual(rs[2].json.connected.ical, true);
     assert.ok(proc.output.indexOf(SECRET) < 0 && proc.output.indexOf(TOKEN) < 0, "secret in the log");
     return req("POST", "/api/secrets", Object.assign({ body: { icalUrl: "http://calendar.example.com/x.ics" } }, o));
