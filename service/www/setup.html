@@ -93,6 +93,34 @@
   <p class="msg" id="music-msg" role="status"></p>
 </section>
 
+<section id="homeassistant">
+  <h2>Home Assistant</h2>
+  <p class="state" id="ha-state"></p>
+  <p class="help">Switch and dim the lights and switches you choose, from the TV. You need a Home Assistant of your own on this network.</p>
+  <ol class="help steps">
+    <li>In Home Assistant, make a <b>separate user for the TV</b>: <b>Settings → People → Users → Add user</b>. Turn <b>Administrator</b> off and <b>Local access only</b> on.</li>
+    <li>Type Home Assistant's address on your home network below, as numbers.</li>
+    <li>Tap <b>Sign in with Home Assistant</b> and sign in as the TV's user. If this phone already uses Home Assistant as someone else, do not continue as that person: enter the TV user's name and password.</li>
+  </ol>
+  <label class="field">Address<input id="ha-address" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50"></label>
+  <div class="row">
+    <button id="ha-signin" class="primary">Sign in with Home Assistant</button>
+  </div>
+  <div id="ha-signed" hidden>
+    <h3>Lights and switches</h3>
+    <p class="help">Tick the ones to have on the TV. The TV can control nothing else.</p>
+    <div id="ha-pick" class="checks"></div>
+    <div id="ha-chosen" hidden>
+      <h3>On the TV, in this order</h3>
+      <ol id="ha-list" class="tiles"></ol>
+    </div>
+    <label class="check"><input type="checkbox" id="ha-tile"> Show the Devices tile on the TV</label>
+    <button id="ha-save">Save devices</button>
+    <button id="ha-remove" class="danger">Disconnect Home Assistant</button>
+  </div>
+  <p class="msg" id="homeassistant-msg" role="status"></p>
+</section>
+
 <section id="weather">
   <h2>Weather</h2>
   <p class="state" id="weather-state"></p>
