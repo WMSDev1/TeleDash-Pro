@@ -40,6 +40,7 @@ const RULES = [
   { name: "GitHub token", re: /\bgh[pousr]_[A-Za-z0-9]{36,}|\bgithub_pat_[A-Za-z0-9_]{22,}/g },
   { name: "Google OAuth client secret", re: /GOCSPX-[A-Za-z0-9_-]{10,}/g },
   { name: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}/g },
+  { name: "JSON Web Token (a sign-in token)", re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}/g },
   { name: "private key", re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
   { name: "coordinates with 2+ decimals in a config/defaults file (round to 1 decimal or use null)",
     only: f => COORD_FILE.test(f) && !TEST_FILE.test(f),
