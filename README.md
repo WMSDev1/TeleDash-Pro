@@ -31,7 +31,8 @@ Other webOS versions and models are **unknown**: they may work, partly work, or 
 - **Night mode**: the same drifting clock in a very dark amber-red, with the TV's picture turned
   right down, for sleeping with the TV on. The idle view switches to it by itself from 10 pm until
   the morning brief; start it any time with the **Night** tile or the remote's **red** button. A
-  button press or the morning brief ends it, and your picture settings come back as they were.
+  button press only opens a dim menu, so a bumped remote never lights up the room; **Exit dark
+  mode** in that menu or the morning brief ends it, and your picture settings come back as they were.
 - **Music** (optional): Spotify full screen, with artwork, controls and your library, in a
   retro desktop-player look or a plain one. Needs Spotify Premium and a free Spotify developer
   app of your own. See [docs/MUSIC.md](docs/MUSIC.md).

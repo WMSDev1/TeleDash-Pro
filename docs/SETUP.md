@@ -121,8 +121,10 @@ in a very dim amber-red, everything else hidden, and the TV's own picture turned
 (backlight 0, contrast 70, brightness 50, energy saving maximum). From 10 pm until the morning
 brief starts (7:00 on days without one) the idle view goes straight to night mode; during the day
 it stays the ordinary idle view. You can also start night mode any time with the **Night** tile or
-the remote's **red** button. Moving the remote's pointer does not wake it; a button press does,
-and so does the start of the morning brief. Either way your picture settings go back to exactly
+the remote's **red** button. Nothing you press by accident ends it: any button or click only opens a
+dim menu, with your Home Assistant devices if you have connected them, which closes again after 20
+seconds. Choose **Exit dark mode** there to end it; the start of the morning brief ends it too. Music
+that starts on the TV leaves the screen dark, and so does restarting the app. Either way your picture settings go back to exactly
 what they were. To change when night hours start, set `night.from` (or `null` for hand-started
 night mode only) — see [CONTRACT.md](../CONTRACT.md).
 
